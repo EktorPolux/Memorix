@@ -94,6 +94,16 @@ body.pre #back,body.pre #tools,body.pre #realm-label{opacity:0;pointer-events:no
   transition:opacity .6s;max-width:70vw;text-shadow:0 0 3px rgba(4,3,12,.85),0 1px 8px rgba(4,3,12,.6),0 0 18px rgba(4,3,12,.35);
 }
 
+/* Murmures : le poème d'un tableau qu'on contemple */
+#murmure{
+  position:absolute;left:50%;bottom:calc(128px + var(--sab));transform:translateX(-50%);
+  width:min(560px,calc(100vw - 48px));text-align:center;pointer-events:none;
+  font:italic 300 clamp(18px,2.4vw,23px)/1.55 var(--serif);color:rgba(239,233,255,.86);letter-spacing:.3px;
+  text-shadow:0 0 3px rgba(4,3,12,.9),0 1px 16px rgba(4,3,12,.75);opacity:0;transition:opacity 2.4s ease;
+}
+#murmure.show{opacity:1;}
+#murmure .who{display:block;margin-top:12px;font:400 9px/1 var(--mono);font-style:normal;letter-spacing:4px;text-transform:uppercase;color:var(--accent);opacity:.75;}
+
 /* Notifications (secrets trouvés) */
 #toasts{
   position:absolute;top:calc(68px + var(--sat));left:50%;transform:translateX(-50%);
@@ -166,6 +176,9 @@ button.thumb:hover img{transform:scale(1.05);}
   .realm-meta h3{font-size:21px;}
   .realm-meta .rk{letter-spacing:2px;}
 }
+.murmures .poeme{margin:14px 0 0;padding:2px 0 2px 14px;border-left:1px solid color-mix(in srgb,var(--c) 55%,transparent);font:italic 300 18px/1.5 var(--serif);color:var(--muted);}
+.murmures .poeme small{display:block;margin-top:6px;font:400 9px/1 var(--mono);font-style:normal;letter-spacing:3px;text-transform:uppercase;color:var(--faint);}
+.murmures .vide{font:italic 300 16px/1.6 var(--serif);color:var(--faint);margin-top:6px;}
 .secret{display:flex;gap:12px;padding:8px 0;}
 .secret .s{flex:none;width:16px;color:var(--faint);font-size:13px;line-height:1.5;}
 .secret.found .s{color:var(--c,var(--accent));}

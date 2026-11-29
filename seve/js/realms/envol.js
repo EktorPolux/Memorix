@@ -48,6 +48,15 @@ const PAL = {
 const FLOWERS = [[226, 110, 160], [236, 176, 102], [168, 128, 226], [214, 206, 240], [236, 132, 112]];
 // le soleil couchant, vu depuis la carte (il est à l'azimut 2,2 dans le ciel) : les pentes qui lui font face rougeoient
 const SUN_X = -Math.sin(2.2), SUN_Y = -Math.cos(2.2), AFTERGLOW = [255, 146, 118];
+// chaque lanterne que tu lâches emporte un vœu ; on le lit un instant, puis il monte avec elle
+const WISHES = [
+  'que la mer se souvienne de nous', "que l'aube me trouve encore en vol", 'que les baleines chantent ton nom',
+  'que ce rêve ne finisse pas tout de suite', "que ceux que j'aime dorment bien", 'que la lune garde ma lanterne',
+  "revoir quelqu'un, une fois, en rêve", 'apprendre à voler pour de vrai', 'que rien de ce qui pousse ne se perde',
+  "qu'il pleuve des étoiles sur la ville", "trouver le chemin de l'Arbre", 'que demain ressemble à cette nuit',
+  'que les îles ne tombent jamais', 'oser, enfin', 'que le silence soit doux', "qu'on se retrouve ici, plus tard",
+  'que la lumière revienne toujours', 'rester un peu plus longtemps', 'que les lanternes trouvent leur chemin', 'ne plus avoir peur du noir',
+];
 const pack = c => (Math.min(255, c[2] | 0) << 16) | (Math.min(255, c[1] | 0) << 8) | Math.min(255, c[0] | 0);
 
 function buildWorld(seed) {
@@ -203,7 +212,8 @@ export function create(api) {
     }
     return c;
   });
-  const lanterns = [], seeds = [], bubbles = [], falling = [];
+  const lanterns = [], seeds = [], bubbles = [], falling = [], flies = [];
+  let wishIdx = (Math.random() * WISHES.length) | 0;
 
   function resize(w, h) {
     W = w; H = h;
@@ -356,6 +366,15 @@ export function create(api) {
     for (let i = lanterns.length - 1; i >= 0; i--) {
       const l = lanterns[i];
       l.h += l.vh * dt;
+      if (l.wish) {
+        // la lanterne à vœu t'accompagne un moment (le temps qu'on lise), puis tu la laisses derrière toi
+        l.wish.t += dt;
+        const follow = 1 - smoothstep(3.5, 6, l.wish.t);
+        if (follow > 0) {
+          l.x += -Math.sin(cam.a) * cam.speed * dt * follow; l.y += -Math.cos(cam.a) * cam.speed * dt * follow;
+          l.h += (cam.h - 7 + l.wish.t * 1.6 - l.h) * Math.min(1, dt * 1.6) * follow;
+        }
+      }
       l.x += Math.sin(t * 0.3 + l.ph) * 1.2 * dt;
       let dx = l.x - cam.x, dy = l.y - cam.y;
       dx -= Math.round(dx / MAP) * MAP; dy -= Math.round(dy / MAP) * MAP;
@@ -611,6 +630,21 @@ export function create(api) {
           ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - s * 0.5, y - s * 0.7, s, s * 1.3, s * 0.4); else ctx.rect(x - s * 0.5, y - s * 0.7, s, s * 1.3); ctx.fill();
           if (s > 4) { ctx.fillStyle = 'rgba(120,60,50,0.55)'; ctx.fillRect(x - s * 0.36, y - s * 0.72, s * 0.72, s * 0.1); ctx.fillRect(x - s * 0.3, y + s * 0.52, s * 0.6, s * 0.08); }
         }
+        if (l.wish && l.wish.t < 7.5) {
+          // le vœu s'écrit, se lit, puis s'efface en montant
+          const wt = l.wish.t, wa = Math.min(1, wt / 0.8) * (wt > 5 ? Math.max(0, 1 - (wt - 5) / 2.5) : 1) * a;
+          if (wa > 0.01) {
+            ctx.globalAlpha = wa;
+            ctx.font = `italic 300 ${Math.round(clamp(9 + s * 1.2, 13, 19))}px "Cormorant Garamond", Georgia, serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.shadowColor = 'rgba(10,6,24,0.9)';
+            ctx.shadowBlur = 8;
+            ctx.fillStyle = 'rgba(255,226,196,0.95)';
+            ctx.fillText('« ' + l.wish.text + ' »', x, y - s * 1.6 - 8 - wt * 3);
+            ctx.shadowBlur = 0;
+          }
+        }
       } });
     }
     items.sort((a, b) => b.z - a.z);
@@ -633,6 +667,23 @@ export function create(api) {
       ctx.globalAlpha = 1;
     }
     ctx.restore();
+
+    // des lucioles montent des prairies, tout près, et passent devant toi
+    if (flies.length < (q < 0.8 ? 16 : 26) && Math.random() < 0.4) flies.push({ x: Math.random() * W, y: H * (0.75 + Math.random() * 0.3), vy: 10 + Math.random() * 18, ph: Math.random() * TAU, life: 0, max: 5 + Math.random() * 5 });
+    ctx.globalCompositeOperation = 'lighter';
+    const fg = glow([226, 255, 150], 12);
+    for (let i = flies.length - 1; i >= 0; i--) {
+      const f = flies[i];
+      f.life += 1 / 60;
+      f.y -= f.vy / 60;
+      f.x += Math.sin(t * 1.3 + f.ph) * 0.4 - cam.turn * 2.2;
+      const k = Math.min(1, f.life / 1.2) * Math.max(0, 1 - Math.max(0, f.life - f.max + 1.5) / 1.5);
+      const blink = 0.55 + 0.45 * Math.sin(t * 3.1 + f.ph);
+      drawGlow(ctx, fg, f.x, f.y, 4 + blink * 3, k * blink * 0.85);
+      if (f.life > f.max || f.y < H * 0.35) flies.splice(i, 1);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
 
     // les grues de papier qui volent avec toi, et les bulles de savon
     for (const cr of cranes) {
@@ -671,6 +722,7 @@ export function create(api) {
       const hz = RH * 0.42 + pitch;
       const w = unproject(p.x, p.y, 34 + Math.random() * 20, hz);
       spawnLantern(true, w.x, w.y, Math.max(w.h, groundAt(w.x, w.y) + 2));
+      lanterns[lanterns.length - 1].wish = { text: WISHES[(wishIdx++) % WISHES.length], t: 0 };
       userLanterns++;
       audio.note(Math.floor((1 - p.y / H) * 8) + 2, { type: 'bell', vel: 0.07, dur: 2.6, pan: (p.x / W) * 2 - 1, send: 0.6 });
       if (userLanterns >= 10) secrets.find('lanternes');

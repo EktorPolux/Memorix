@@ -3,6 +3,7 @@ import { createEngine, makeNoise, rng, glow, TAU, rgba, mixRgb, hexToRgb } from 
 import { audio } from './audio.js';
 import { secrets } from './secrets.js';
 import { memory } from './memory.js';
+import { compose, garder, recueil } from './murmures.js';
 import { toast, titleCard, hideTitleCard, setRealmLabel, renderCarnet, setBadge } from './ui.js';
 
 export const REALMS = [
@@ -52,8 +53,11 @@ export const REALMS = [
     kicker: 'Tableau XIV · Magnétisme', title: 'Les Lignes de Force', sub: "De la limaille de fer, des aimants, et l'invisible se dessine. Faraday appelait ces courbes des lignes de force.",
     hint: ['Déplace · un aimant ou la bobine', 'Touche un aimant · pour le tourner, deux fois · pour le couper', 'Maintiens · pour le retourner, touche le vide · pour en ajouter'] },
   { id: 'galerie', file: './realms/galerie.js', ready: true, color: '#d9b26f', short: 'Musée',
-    kicker: 'Tableau XV · Peinture', title: 'Le Musée des Cadres Impossibles', sub: "Neuf chefs-d'œuvre refaits en code, à la manière de, et rangés partout sauf dans un cadre.",
+    kicker: 'Tableau XV · Peinture', title: 'Le Musée des Cadres Impossibles', sub: "Neuf chefs-d'œuvre refaits en code, à la manière de, et rangés partout sauf dans un cadre. Tout au bout, un seul vrai cadre : le tien.",
     hint: ['Glisse · ou les flèches, pour changer de salle', 'Touche, remue, fais tourner · chaque œuvre répond', 'Lis le cartel · il en sait long'] },
+  { id: 'encre', file: './realms/encre.js', ready: true, color: '#e9a8ff', short: 'Encre',
+    kicker: 'Tableau XVI · Encre', title: "La Mer d'Encre", sub: "Suminagashi, l'encre qui flotte : une goutte d'encre sur l'eau, une goutte d'eau claire dedans, et ainsi de suite. Chaque goutte repousse les autres sans rien effacer.",
+    hint: ['Touche · pour poser une goutte', 'Maintiens · pour qu\'elle grandisse', 'Glisse · pour peigner l\'encre'] },
   { id: 'racines', file: './realms/racines.js', ready: true, hidden: true, color: '#b48cff', short: 'Racines',
     kicker: 'Tableau secret', title: 'Les Racines', sub: 'Sous l\'arbre, ce qui relie tout. Et tout au fond, un cœur qui bat.',
     hint: ['Promène ta lanterne', 'Touche une racine · pour y envoyer la sève', 'Touche le cœur · pour y plonger'] },
@@ -184,6 +188,7 @@ async function go(id, opts = {}) {
   if (tour.on && !tour.nav) setTour(false);
   tour.nav = false;
   busy = true;
+  hideMurmure();
   document.body.dataset.realm = id;
   const from = pendingFrom;
   pendingFrom = null;
@@ -256,7 +261,7 @@ $('btn-voyage').addEventListener('click', () => { if (started) setTour(!tour.on)
 const carnet = $('carnet');
 function openCarnet() {
   const shown = REALMS.filter(r => !r.hidden || r.ready).map(r => ({ ...r, locked: r.id === 'racines' && !rootsOpen() }));
-  renderCarnet({ realms: shown, secrets, souvenirs, lockedText: `scellé · ${ROOTS_AT} secrets l'ouvrent`, onGo: id => { closeCarnet(); api.go(id); } });
+  renderCarnet({ realms: shown, secrets, souvenirs, murmures: recueil(), lockedText: `scellé · ${ROOTS_AT} secrets l'ouvrent`, onGo: id => { closeCarnet(); api.go(id); } });
   carnet.hidden = false;
   $('carnet-close').focus();
 }
@@ -294,6 +299,31 @@ function snapshot(id) {
     localStorage.setItem(SOUV_KEY, JSON.stringify(souvenirs));
   } catch (_) { /* stockage plein : le carnet gardera l'ancienne image */ }
 }
+
+// Les murmures : qui contemple un tableau sans rien toucher finit par l'entendre. Le moindre geste les fait taire.
+const murmureEl = $('murmure');
+let murLast = -1e9, murTimer = 0;
+function hideMurmure() { murmureEl.classList.remove('show'); }
+function showMurmure() {
+  const lines = compose(current.id);
+  murmureEl.textContent = '';
+  lines.forEach((l, i) => { if (i) murmureEl.append(document.createElement('br')); murmureEl.append(l); });
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.textContent = current.meta.title;
+  murmureEl.append(who);
+  murmureEl.classList.add('show');
+  murLast = performance.now();
+  clearTimeout(murTimer);
+  murTimer = setTimeout(hideMurmure, 13000);
+  const all = garder(current.id, lines);
+  if (new Set(all.map(m => m.r)).size >= 7) secrets.find('poete');
+}
+engine.listeners.frame.push(() => {
+  if (murmureEl.classList.contains('show')) { if (engine.idle() < 0.4) hideMurmure(); return; }
+  if (!started || busy || iris || !current || !carnet.hidden) return;
+  if (engine.idle() > 24 && performance.now() - murLast > 80000) showMurmure();
+});
 
 // Éclipse : le passage d'Umbra
 function eclipse() {

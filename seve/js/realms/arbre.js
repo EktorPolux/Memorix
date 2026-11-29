@@ -1116,7 +1116,7 @@ export function create(api, meta, opts = {}) {
     const bdpr = engine.dpr || 1;
     // (et jamais sur une image où la couronne se repeint déjà : les deux ensemble feraient trébucher l'image)
     let barkMoved = !barkFresh || growT < 900 || barkBox.dpr !== bdpr;
-    if (!barkMoved && engine.frame % 2 === 1) {
+    if (!barkMoved && engine.frame % CROWN_EVERY === 1) {
       barkMoved = side !== barkSide || Math.abs(night - barkNight) > 0.03;
       if (!barkMoved) for (const n of barkNodes) if (Math.abs(n.x1 - n.bpx) + Math.abs(n.y1 - n.bpy) > 0.9) { barkMoved = true; break; }
     }
@@ -1157,8 +1157,13 @@ export function create(api, meta, opts = {}) {
     // l'œil n'y voit rien, la machine respire. Et ce calque n'a que la taille de la couronne.
     const front = growT * VEL;
     const dpr = engine.dpr || 1;
-    if (!leafFresh || engine.frame % 2 === 0 || growT < 900 || leafBox.dpr !== dpr) paintCrown(t, night, front, barkC, k, dpr);
-    ctx.drawImage(leafLayer, 0, 0, leafBox.w, leafBox.h, leafBox.ox / dpr, leafBox.oy / dpr, leafBox.w / dpr, leafBox.h / dpr);
+    // (sur un téléphone, une image sur trois suffit : le décalage ci-dessous garde le mouvement fluide)
+    if (!leafFresh || engine.frame % CROWN_EVERY === 0 || growT < 900 || leafBox.dpr !== dpr) paintCrown(t, night, front, barkC, k, dpr);
+    // entre deux repeints, le calque suit le vent : on le décale de ce que les rameaux ont bougé (au pixel près, pour rester net)
+    let cmx = 0, cmy = 0, cn = 0;
+    for (let i = 0; i < twigs.length; i += 7) { cmx += twigs[i].x1; cmy += twigs[i].y1; cn++; }
+    const sx = cn ? Math.round(((cmx / cn) - crownRef.x) * dpr) : 0, sy = cn ? Math.round(((cmy / cn) - crownRef.y) * dpr) : 0;
+    ctx.drawImage(leafLayer, 0, 0, leafBox.w, leafBox.h, (leafBox.ox + sx) / dpr, (leafBox.oy + sy) / dpr, leafBox.w / dpr, leafBox.h / dpr);
     const sea = crownSeason;
     if (sea.w[3] > 0.02 && growT >= 900) {
       ctx.globalCompositeOperation = 'lighter';
@@ -1186,9 +1191,13 @@ export function create(api, meta, opts = {}) {
   // La couronne, sur son calque : brindilles fractales, feuilles (trois formes, trois tons, et la couleur
   // de la saison qui passe dessus), fleurs pâles du printemps, et une fleur par secret trouvé.
   const sprXY = [], sprEnds = [], sprX = new Float32Array(6), sprY = new Float32Array(6), sprA = new Float32Array(6);
-  let crownSeason = seasonNow();
+  let crownSeason = seasonNow(), crownRef = { x: 0, y: 0 };
+  const CROWN_EVERY = engine.coarse ? 3 : 2;
   function paintCrown(t, night, front, barkC, k, dpr) {
     const sea = (crownSeason = seasonNow());
+    let rx = 0, ry = 0, rn = 0;
+    for (let i = 0; i < twigs.length; i += 7) { rx += twigs[i].x1; ry += twigs[i].y1; rn++; }
+    crownRef = { x: rn ? rx / rn : 0, y: rn ? ry / rn : 0 };
     // les brindilles : d'abord leur géométrie, car leurs pointes débordent des rameaux
     sprXY.length = 0;
     sprEnds.length = 0;

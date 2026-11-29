@@ -8,6 +8,7 @@ export const SECRETS = [
   { id: 'konami', realm: 'monde', name: 'Le Code Ancien', text: '↑ ↑ ↓ ↓ ← → ← → B A. Le monde se retourne comme un gant, puis se remet à l\'endroit.', hint: 'Une incantation de 1986 : haut, haut, bas, bas…' },
   { id: 'patience', realm: 'monde', name: 'Patience', text: "Tu n'as rien touché depuis longtemps, et tout a continué sans toi. C'est cela, être vivant.", hint: 'Ne fais rien. Vraiment rien.' },
   { id: 'cercle', realm: 'monde', name: "L'Heure du Cercle", text: '3 h 14. π heures. Le cercle te salue.', hint: "Reviens à l'heure du cercle." },
+  { id: 'poete', realm: 'monde', name: 'Le Poète', text: "Sept tableaux t'ont murmuré leurs vers. Ils ne parlent qu'à ceux qui les regardent sans les toucher.", hint: 'Contemple les tableaux sans rien toucher : ils finissent par murmurer.' },
   { id: 'voyageur', realm: 'monde', name: 'Le Grand Tour', text: 'Tu as tout traversé sans rien toucher : le monde t\'a porté d\'un tableau à l\'autre. Certains voyages se font les mains vides.', hint: 'Laisse-toi porter jusqu\'au bout.' },
   // L'Arbre-Monde
   { id: 'seve', realm: 'arbre', name: 'La Sève', text: "Cinq battements, et la sève monte jusqu'au bout des fruits. Tout ce monde est relié par le même courant.", hint: 'Le tronc a un cœur. Fais-le battre.' },
@@ -75,10 +76,15 @@ export const SECRETS = [
   { id: 'monopole', realm: 'champs', name: 'Le Monopôle introuvable', text: 'Coupe un aimant en deux : tu obtiens deux aimants, chacun avec son nord et son sud. Un pôle seul, un monopôle, personne n\'en a jamais trouvé.', hint: 'Touche deux fois un aimant, vite.' },
   { id: 'repulsion', realm: 'champs', name: 'Les Semblables', text: 'Nord contre nord : ils se fuient. Les lignes de force se tordent pour ne jamais se croiser.', hint: 'Approche deux pôles de même nom.' },
   // Le Musée des Cadres Impossibles
-  { id: 'vernissage', realm: 'galerie', name: 'Le Vernissage', text: "Neuf salles, neuf cadres qui n'en sont pas. Tu as tout vu ; le musée peut éteindre ses projecteurs, il continuera de peindre dans le noir.", hint: 'Visite toutes les salles.' },
+  { id: 'vernissage', realm: 'galerie', name: 'Le Vernissage', text: "Neuf cadres qui n'en sont pas, et un vrai : le tien. Tu as tout vu ; le musée peut éteindre ses projecteurs, il continuera de peindre dans le noir.", hint: 'Visite toutes les salles.' },
   { id: 'magritte', realm: 'galerie', name: "Ceci n'est pas un cadre", text: "En 1929, René Magritte peignait une pipe et écrivait dessous : « Ceci n'est pas une pipe. » Il avait raison, c'est une image. Ici non plus, rien n'est un cadre.", hint: 'Contemple une œuvre longtemps, du bout du doigt.' },
   { id: 'dixgrands', realm: 'galerie', name: 'Les Dix Plus Grands', text: "Hilma af Klint a peint ces dix toiles géantes en quelques mois, en 1907. Ses premières peintures abstraites précèdent celles de Kandinsky, mais le monde ne les a découvertes qu'en 1986.", hint: 'Regarde les dix, par le trou de la serrure.' },
   { id: 'duchamp', realm: 'galerie', name: 'Roue de bicyclette', text: "En 1913, Marcel Duchamp fixe une roue de vélo sur un tabouret, pour le plaisir de la regarder tourner, comme on regarde un feu. On appellera cela un ready-made.", hint: 'Une roue est faite pour tourner. Très vite.' },
+  // La Mer d'Encre
+  { id: 'suminagashi', realm: 'encre', name: "L'Encre qui Flotte", text: "Suminagashi : au Japon, depuis plus de huit siècles, on pose sur l'eau des gouttes d'encre et d'eau claire, en alternance, puis on y couche une feuille de papier. Chaque anneau est exact.", hint: "Touche dix fois au même endroit : l'encre et l'eau claire alterneront d'elles-mêmes." },
+  { id: 'ebru', realm: 'encre', name: "L'Ebru", text: "En Turquie, les marbreurs peignent les couleurs posées sur l'eau avec un râteau de fines pointes, d'un bord à l'autre de la cuve, puis en sens inverse. Les maîtres y font naître des tulipes.", hint: 'Pose des gouttes, puis passe le peigne, et repasse-le.' },
+  { id: 'aires', realm: 'encre', name: 'Rien ne se Perd', text: "Chaque goutte repousse les autres sans rien enlever : la transformation conserve les aires. Des mathématiciens l'ont écrite en 2012 : z devient c + (z − c)·√(1 + r²/|z − c|²).", hint: 'Pose beaucoup de gouttes. Quarante, par exemple.' },
+  { id: 'tirage', realm: 'encre', name: 'Le Tirage', text: "Le papier boit l'encre d'un coup, et le motif s'en va avec lui : il n'existe qu'un seul tirage de chaque mer. Les marbreurs appelaient cela une feuille unique.", hint: 'Il y a du papier dans la barre.' },
   // Les Racines
   { id: 'coeur', realm: 'racines', name: 'Le Cœur du Monde', text: 'z ← z² + c. Une ligne, et une frontière infinie. Le cœur de ce monde est une équation.', hint: 'Descends tout en bas.' },
   { id: 'graine', realm: 'racines', name: "La Graine d'Or", text: 'Tu as tout trouvé. Plante-la : un autre monde poussera à partir d\'elle, différent.', hint: 'Trouve tout le reste.' },

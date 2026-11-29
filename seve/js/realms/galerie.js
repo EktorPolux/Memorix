@@ -1,6 +1,7 @@
 // Sève — Le Musée des Cadres Impossibles : neuf chefs-d'œuvre refaits en code, « à la manière de »,
 // et rangés partout sauf dans un cadre. Une bulle de savon, une tasse de café, une loupe, un gramophone,
-// un éventail, un trou de serrure, une roue de bicyclette, un cerf-volant, un œil.
+// un éventail, un trou de serrure, une roue de bicyclette, un cerf-volant, un œil. Et, tout au bout, le seul
+// tableau du musée qui ait un vrai cadre : le tien, peint avec ton voyage.
 import { TAU, clamp, lerp, rng, glow, drawGlow, makeCanvas, angleDiff, easeOutBack, easeInOut } from '../engine.js';
 
 export const mood = {
@@ -31,6 +32,8 @@ const ROOMS = [
     note: 'Trop malade pour peindre, Matisse découpait du papier gouaché. Ses oiseaux et ses algues volent mieux en cerf-volant. Souffle dessus.', wall: [30, 44, 54], deg: 7 },
   { id: 'op', short: 'Op art', artist: "L'art optique", life: 'années 1960', title: 'À la manière de…', year: '', ici: "dans l'iris d'un œil",
     note: "Rien ne bouge, et pourtant tout tremble : c'est l'œil qui fabrique le mouvement. Ici, il se regarde regarder. Touche-le.", wall: [36, 36, 42], deg: 9 },
+  { id: 'toi', short: 'Toi', artist: 'Toi & Umbra', life: 'ici, maintenant', title: 'Sans titre', year: '', ici: 'dans un cadre, pour une fois',
+    note: "Le seul tableau du musée qui ait un vrai cadre, et c'est le tien : chaque monde que tu as traversé y a laissé son geste et sa couleur, chaque secret une étincelle. Touche-le : il se repeint.", wall: [34, 30, 44], deg: 4 },
 ];
 const N = ROOMS.length;
 const seen = new Set(); // les salles visitées, tant que la page vit
@@ -1745,7 +1748,132 @@ export function create(api) {
     };
   }
 
-  const rooms = [makeMondrian(), makeVanGogh(), makeSeurat(), makeKandinsky(), makeHokusai(), makeKlint(), makeDelaunay(), makeMatisse(), makeOp()];
+  // ═════════════════════════ Salle X · Ton tableau, dans un cadre, pour une fois
+  function makeToi() {
+    // chaque monde visité donne un motif (dans sa couleur), chaque secret une étincelle d'or
+    const NAMES = { arbre: 'un arbre', serre: 'une liane', bassin: 'une goutte de vie', spheres: 'trois orbites', marais: 'deux chimies', recif: 'un nombre qui rentre', flocons: 'un flocon', etang: 'une carpe', blob: 'un blob', alchimie: 'un grain de sable', aurores: 'une aurore', fourier: 'un cercle', envol: 'une baleine', darwin: 'une plante', champs: 'un aimant', galerie: 'un cadre', encre: "une goutte d'encre", racines: 'un cœur' };
+    const worlds = api.realms.filter(m => m.ready && secrets.wasVisited(m.id) && NAMES[m.id]);
+    const sparks = secrets.count();
+    let seed = secrets.seed + worlds.length * 97 + sparks * 13, art = null, artKey = '', bloom = 0;
+    function title() {
+      const r = rng(seed), names = worlds.map(m => NAMES[m.id]);
+      while (names.length < 2) names.push(['la nuit', 'le silence', 'une lanterne'][names.length]);
+      const a = pick(r, names), b = pick(r, names.filter(n => n !== a));
+      return pick(r, [`Nocturne pour ${a} et ${b}`, `Ce que ${a} a dit à ${b}`, `${a[0].toUpperCase() + a.slice(1)}, ${b}, et la nuit`, `Souvenir d'${a.startsWith('un') ? 'un voyage' : 'une nuit'}, avec ${b}`, `Composition pour ${a} et ${b}`]);
+    }
+    ROOMS[N - 1].title = title();
+    ROOMS[N - 1].year = String(new Date().getFullYear());
+    // les gestes de chaque monde, dans une boîte de −1 à 1
+    const MOTIFS = {
+      arbre: (g, r) => { const br = (x, y, a, l, d) => { if (d > 6) return; const x2 = x + Math.sin(a) * l, y2 = y - Math.cos(a) * l; g.lineWidth = Math.max(0.006, 0.05 * Math.pow(0.68, d)); g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); br(x2, y2, a - 0.42 - r() * 0.2, l * 0.72, d + 1); br(x2, y2, a + 0.38 + r() * 0.2, l * 0.7, d + 1); }; br(0, 0.95, 0, 0.55, 0); },
+      serre: g => { for (let i = 0; i < 160; i++) { const a = i * 2.39996, rr = Math.sqrt(i / 160) * 0.95; g.beginPath(); g.arc(Math.cos(a) * rr, Math.sin(a) * rr, 0.012 + rr * 0.025, 0, TAU); g.fill(); } },
+      bassin: (g, r) => { for (let i = 0; i < 26; i++) { const a = r() * TAU, rr = Math.sqrt(r()) * 0.85; g.beginPath(); g.arc(Math.cos(a) * rr, Math.sin(a) * rr, 0.04 + r() * 0.07, 0, TAU); g.stroke(); } },
+      spheres: g => { for (let k = 1; k <= 4; k++) { g.beginPath(); g.ellipse(0, 0, k * 0.22, k * 0.15, -0.3, 0, TAU); g.stroke(); g.beginPath(); g.arc(Math.cos(k * 1.7) * k * 0.22, Math.sin(k * 1.7) * k * 0.15, 0.035, 0, TAU); g.fill(); } },
+      marais: (g, r) => { for (let i = 0; i < 70; i++) { const x = (i % 10) / 4.5 - 1 + (r() - 0.5) * 0.12, y = Math.floor(i / 10) / 3.2 - 1 + (r() - 0.5) * 0.12; g.beginPath(); g.ellipse(x, y, 0.05 + r() * 0.03, 0.04, r() * 3, 0, TAU); g.fill(); } },
+      recif: (g, r) => { const br = (x, y, a, d) => { if (d > 9) return; const x2 = x + Math.sin(a) * 0.14, y2 = y - Math.cos(a) * 0.14; g.lineWidth = 0.02; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); br(x2, y2, a + (r() < 0.5 ? 0.25 : -0.32), d + 1); if (r() < 0.3) br(x2, y2, a - 0.5, d + 2); }; br(0, 0.95, 0, 0); },
+      flocons: g => { for (let k = 0; k < 6; k++) { g.save(); g.rotate((k / 6) * TAU); g.lineWidth = 0.025; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -0.9); for (let j = 1; j < 5; j++) { g.moveTo(0, -j * 0.18); g.lineTo(0.12, -j * 0.18 - 0.1); g.moveTo(0, -j * 0.18); g.lineTo(-0.12, -j * 0.18 - 0.1); } g.stroke(); g.restore(); } },
+      etang: g => { for (let k = 1; k <= 6; k++) { g.globalAlpha *= 0.86; g.beginPath(); g.arc(0, 0, k * 0.15, 0, TAU); g.stroke(); } },
+      blob: (g, r) => { const pts = Array.from({ length: 9 }, () => [r() * 1.8 - 0.9, r() * 1.8 - 0.9]); g.lineWidth = 0.03; g.beginPath(); for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) < 0.75) { g.moveTo(pts[i][0], pts[i][1]); g.quadraticCurveTo((pts[i][0] + pts[j][0]) / 2 + (r() - 0.5) * 0.3, (pts[i][1] + pts[j][1]) / 2, pts[j][0], pts[j][1]); } g.stroke(); },
+      alchimie: g => { for (let k = 0; k < 9; k++) g.fillRect(-0.9 + k * 0.1, 0.9 - (k < 5 ? k : 9 - k) * 0.12, 0.1, (k < 5 ? k : 9 - k) * 0.12 + 0.02); },
+      aurores: (g, r) => { for (let i = 0; i < 14; i++) { const x = -0.9 + i * 0.13; g.globalAlpha *= 0.97; g.fillRect(x, -0.8 + Math.sin(i * 0.7) * 0.15, 0.06, 0.9 + r() * 0.5); } },
+      fourier: g => { g.lineWidth = 0.02; g.beginPath(); for (let i = 0; i <= 200; i++) { const a = (i / 200) * TAU, rr = 0.85 * Math.cos(3 * a); if (i) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.stroke(); },
+      envol: g => { g.beginPath(); g.arc(0, 0, 0.7, 0, TAU); g.arc(0.28, -0.05, 0.68, 0, TAU, true); g.fill('evenodd'); },
+      darwin: (g, r) => { const br = (x, y, a, l, d) => { if (d > 4) { g.beginPath(); g.arc(x, y, 0.035, 0, TAU); g.fill(); return; } const x2 = x + Math.sin(a) * l, y2 = y - Math.cos(a) * l; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); br(x2, y2, a - 0.5, l * 0.7, d + 1); br(x2, y2, a + 0.5, l * 0.7, d + 1); }; g.lineWidth = 0.02; br(0, 0.9, 0, 0.5, 0); },
+      champs: g => { g.lineWidth = 0.02; for (let k = 1; k <= 5; k++) { g.beginPath(); g.ellipse(0, -k * 0.09, 0.7, k * 0.12, 0, 0, TAU); g.stroke(); } },
+      galerie: g => { g.lineWidth = 0.05; for (let k = 0; k < 4; k++) { const s = 0.85 * Math.pow(0.66, k); g.strokeRect(-s, -s * 0.8, s * 2, s * 1.6); } },
+      encre: g => { for (let k = 7; k >= 1; k--) { g.globalAlpha = k % 2 ? 0.9 : 0.25; g.beginPath(); g.ellipse(0, 0, k * 0.13, k * 0.1, 0.4, 0, TAU); g.fill(); } },
+      racines: g => { g.beginPath(); for (let i = 0; i <= 120; i++) { const a = (i / 120) * TAU, x = 0.5 * Math.cos(a) - 0.25 * Math.cos(2 * a), y = 0.5 * Math.sin(a) - 0.25 * Math.sin(2 * a); if (i) g.lineTo(x * 1.2 + 0.1, y * 1.2); else g.moveTo(x * 1.2 + 0.1, y * 1.2); } g.fill(); g.beginPath(); g.arc(-0.62, 0, 0.18, 0, TAU); g.fill(); },
+    };
+    function paint(w, h, dpr) {
+      const c = makeCanvas(w * dpr, h * dpr), g = c.getContext('2d'), r = rng(seed);
+      g.scale(dpr, dpr);
+      // un fond de nuit, peint à larges touches
+      const bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#141029'); bg.addColorStop(0.6, '#2a1d44'); bg.addColorStop(1, '#3a2440');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${120 + r() * 80},${90 + r() * 60},${150 + r() * 80},0.035)`; g.beginPath(); g.ellipse(r() * w, r() * h, w * (0.1 + r() * 0.3), h * (0.04 + r() * 0.1), r() * 3, 0, TAU); g.fill(); }
+      // les mondes : sur une spirale d'or, du plus ancien au plus récent, chacun à sa manière
+      const list = worlds.length ? worlds : api.realms.filter(m => m.id === 'arbre');
+      list.forEach((m, k) => {
+        const f = (k + 0.5) / list.length, a = k * 2.39996 + r() * 0.4, rr = Math.sqrt(f) * 0.42;
+        const x = w * (0.5 + Math.cos(a) * rr * 0.95), y = h * (0.5 + Math.sin(a) * rr * 1.05), sc = Math.min(w, h) * (0.11 + r() * 0.07) * (m.id === 'arbre' ? 2.2 : 1);
+        const col = m.color.replace('#', ''), cr = parseInt(col.slice(0, 2), 16), cg = parseInt(col.slice(2, 4), 16), cb = parseInt(col.slice(4, 6), 16);
+        g.save();
+        g.translate(m.id === 'arbre' ? w * 0.5 : x, m.id === 'arbre' ? h * 0.62 : y);
+        g.rotate(m.id === 'arbre' ? 0 : (r() - 0.5) * 1.2);
+        g.scale(sc, sc);
+        g.globalAlpha = 0.85;
+        g.strokeStyle = g.fillStyle = `rgb(${cr},${cg},${cb})`;
+        g.lineWidth = 0.035;
+        g.lineCap = 'round';
+        (MOTIFS[m.id] || MOTIFS.etang)(g, r);
+        g.restore();
+      });
+      // les secrets : des étincelles d'or
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < sparks; i++) {
+        const x = r() * w, y = r() * h, s = 1 + r() * 2.5, gr = g.createRadialGradient(x, y, 0, x, y, s * 4);
+        gr.addColorStop(0, 'rgba(255,226,160,0.9)'); gr.addColorStop(1, 'rgba(255,226,160,0)');
+        g.fillStyle = gr; g.fillRect(x - s * 4, y - s * 4, s * 8, s * 8);
+      }
+      g.globalCompositeOperation = 'source-over';
+      // le vernis : un grain, et un peu de lumière en haut à gauche
+      g.globalAlpha = 0.05;
+      for (let i = 0; i < 1400; i++) { g.fillStyle = r() < 0.5 ? '#000' : '#fff'; g.fillRect(r() * w, r() * h, 1, 1); }
+      g.globalAlpha = 1;
+      const v = g.createRadialGradient(w * 0.3, h * 0.25, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+      v.addColorStop(0, 'rgba(255,240,220,0.06)'); v.addColorStop(1, 'rgba(0,0,0,0.35)');
+      g.fillStyle = v; g.fillRect(0, 0, w, h);
+      return c;
+    }
+    const geo = L => { const w = L.S * (L.P ? 0.95 : 1.05), h = w * 0.76; return { x: L.cx - w / 2, y: L.cy - h / 2, w, h }; };
+    return {
+      hit(x, y, L) { const b = geo(L); return x > b.x - 20 && x < b.x + b.w + 20 && y > b.y - 20 && y < b.y + b.h + 20; },
+      update(dt) { bloom = Math.max(0, bloom - dt * 0.8); },
+      draw(ctx, L, t) {
+        const b = geo(L), dpr = Math.min(2, engine.dpr || 1), key = `${Math.round(b.w)}|${dpr}|${seed}`;
+        if (key !== artKey) { artKey = key; art = paint(Math.round(b.w), Math.round(b.h), dpr); }
+        // l'ombre portée, le cadre doré (le seul du musée), la toile
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(b.x - 10, b.y + 6, b.w + 28, b.h + 26);
+        const fw = Math.max(10, b.w * 0.045);
+        const gold = ctx.createLinearGradient(b.x - fw, b.y - fw, b.x + b.w + fw, b.y + b.h + fw);
+        gold.addColorStop(0, '#f1d48a'); gold.addColorStop(0.3, '#a8792e'); gold.addColorStop(0.55, '#f6e2a6'); gold.addColorStop(0.8, '#8a6024'); gold.addColorStop(1, '#d9b562');
+        ctx.fillStyle = gold;
+        ctx.fillRect(b.x - fw, b.y - fw, b.w + fw * 2, b.h + fw * 2);
+        ctx.strokeStyle = 'rgba(60,40,10,0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(b.x - fw * 0.5, b.y - fw * 0.5, b.w + fw, b.h + fw);
+        ctx.strokeRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
+        ctx.drawImage(art, b.x, b.y, b.w, b.h);
+        // la toile respire un peu de lumière quand on vient de la repeindre
+        if (bloom > 0) { ctx.fillStyle = `rgba(255,236,200,${bloom * 0.35})`; ctx.fillRect(b.x, b.y, b.w, b.h); }
+        // un reflet qui glisse sur le vernis
+        ctx.save();
+        ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        const sx = b.x + ((t * 0.04) % 1.6 - 0.3) * b.w, sg = ctx.createLinearGradient(sx - b.w * 0.15, 0, sx + b.w * 0.15, 0);
+        sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,248,230,0.05)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
+      },
+      tap(x, y, L) {
+        if (!this.hit(x, y, L)) return false;
+        seed = (seed * 1103515245 + 12345) >>> 0;
+        ROOMS[N - 1].title = title();
+        cartels.clear();
+        bloom = 1;
+        audio.note(4, { type: 'bell', vel: 0.09, dur: 2.6, send: 0.6 });
+        audio.note(9, { type: 'glass', vel: 0.06, dur: 3, send: 0.7, at: 0.18 });
+        return true;
+      },
+      extra() { return `${worlds.length} monde${worlds.length > 1 ? 's' : ''} · ${sparks} étincelle${sparks > 1 ? 's' : ''}`; },
+    };
+  }
+
+  const rooms = [makeMondrian(), makeVanGogh(), makeSeurat(), makeKandinsky(), makeHokusai(), makeKlint(), makeDelaunay(), makeMatisse(), makeOp(), makeToi()];
 
   function resize(w, h) {
     W = w; H = h;

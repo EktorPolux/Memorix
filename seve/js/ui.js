@@ -47,7 +47,7 @@ export function hideTitleCard() { clearTimeout(tcTimer); $('title-card').classLi
 export function setRealmLabel(text) { const el = $('realm-label'); if (el) el.textContent = text; }
 
 // Carnet de voyage : un souvenir en image de chaque lieu visité, ses secrets trouvés, et des indices pour les autres
-export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', souvenirs = {} }) {
+export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', souvenirs = {}, murmures = [] }) {
   const list = $('carnet-list');
   list.textContent = '';
   const ready = realms.filter(r => r.ready);
@@ -105,6 +105,22 @@ export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', so
     }
     list.append(block);
   }
+  // les murmures recueillis : ce que les tableaux t'ont dit quand tu les regardais sans les toucher
+  const mb = el('section', 'realm-block murmures');
+  mb.style.setProperty('--c', '#efe9ff');
+  const mm = el('div', 'realm-meta');
+  mm.append(el('p', 'rk', "Ce que les tableaux t'ont dit"), el('h3', '', 'Murmures'));
+  mb.append(mm);
+  if (!murmures.length) mb.append(el('p', 'vide', 'Reste un moment devant un tableau sans le toucher : il finira par murmurer.'));
+  for (const m of murmures.slice(0, 14)) {
+    const r = realms.find(x => x.id === m.r);
+    const p = el('p', 'poeme');
+    if (r) p.style.setProperty('--c', r.color);
+    m.l.forEach((line, i) => { if (i) p.append(document.createElement('br')); p.append(line); });
+    p.append(el('small', '', r ? r.title : ''));
+    mb.append(p);
+  }
+  list.append(mb);
   const seen = ready.filter(r => secrets.wasVisited(r.id)).length;
   $('carnet-stats').textContent = `✦ ${got} / ${total} secrets · ${seen} / ${ready.length} lieux visités`;
   const bar = $('carnet-progress');
