@@ -43,19 +43,16 @@ export const REALMS = [
     kicker: 'Tableau XI · Cercles', title: "L'Atelier de Fourier", sub: 'Toute forme fermée est une somme de cercles qui tournent. Dessine-en une : elle te revient en cercles, et en sons.',
     hint: ['Dessine · une boucle', 'Touche · pour changer de forme', '♪ Écouter · pour entendre la forme'] },
   { id: 'envol', file: './realms/envol.js', ready: true, color: '#9fb8ff', short: 'Envol',
-    kicker: 'Tableau XII · Rêve', title: "L'Envol", sub: "Tu t'endors, et tu voles. Ici les îles flottent, les baleines nagent dans le ciel, et les lanternes montent vers toi.",
+    kicker: 'Tableau XII · Rêve', title: "L'Envol", sub: "Tu t'endors, et tu voles, à l'heure bleue. Les îles flottent, les baleines nagent dans le ciel, et les lanternes montent vers toi.",
     hint: ['Main à gauche ou à droite · pour virer', 'Main en haut ou en bas · pour monter, descendre', 'Touche · pour lâcher une lanterne'] },
   { id: 'darwin', file: './realms/darwin.js', ready: true, color: '#c6ff7a', short: 'Darwin',
     kicker: 'Tableau XIII · Évolution', title: 'Le Jardin de Darwin', sub: 'Une règle de réécriture, et une plante pousse (Lindenmayer, 1968). Choisis un enfant : il devient le parent des suivants.',
     hint: ['Touche une plante · pour la choisir', 'Touche le parent · pour entendre sa règle', 'Maintiens · pour la garder dans l\'herbier'] },
-  { id: 'vie', file: './realms/vie.js', ready: true, color: '#e7b6ff', short: 'Conway',
-    kicker: 'Tableau XIV · Automates', title: 'La Cité de Conway', sub: 'Naître avec trois voisins, survivre avec deux ou trois. De cette seule règle (Conway, 1970), une ville entière se met à vivre, et à jouer.',
-    hint: ['Dessine · des vivants', 'Choisis un motif en bas · puis touche pour le poser', 'Touche la règle en haut · pour en changer'] },
   { id: 'champs', file: './realms/champs.js', ready: true, color: '#ff5f8a', short: 'Champs',
-    kicker: 'Tableau XV · Magnétisme', title: 'Les Lignes de Force', sub: "De la limaille de fer, des aimants, et l'invisible se dessine. Faraday appelait ces courbes des lignes de force.",
+    kicker: 'Tableau XIV · Magnétisme', title: 'Les Lignes de Force', sub: "De la limaille de fer, des aimants, et l'invisible se dessine. Faraday appelait ces courbes des lignes de force.",
     hint: ['Déplace · un aimant ou la bobine', 'Touche un aimant · pour le tourner, deux fois · pour le couper', 'Maintiens · pour le retourner, touche le vide · pour en ajouter'] },
   { id: 'galerie', file: './realms/galerie.js', ready: true, color: '#d9b26f', short: 'Musée',
-    kicker: 'Tableau XVI · Peinture', title: 'Le Musée des Cadres Impossibles', sub: "Neuf chefs-d'œuvre refaits en code, à la manière de, et rangés partout sauf dans un cadre.",
+    kicker: 'Tableau XV · Peinture', title: 'Le Musée des Cadres Impossibles', sub: "Neuf chefs-d'œuvre refaits en code, à la manière de, et rangés partout sauf dans un cadre.",
     hint: ['Glisse · ou les flèches, pour changer de salle', 'Touche, remue, fais tourner · chaque œuvre répond', 'Lis le cartel · il en sait long'] },
   { id: 'racines', file: './realms/racines.js', ready: true, hidden: true, color: '#b48cff', short: 'Racines',
     kicker: 'Tableau secret', title: 'Les Racines', sub: 'Sous l\'arbre, ce qui relie tout. Et tout au fond, un cœur qui bat.',
@@ -273,6 +270,8 @@ carnet.addEventListener('click', e => { if (e.target === carnet) closeCarnet(); 
 const SOUV_KEY = 'seve.souvenirs';
 let souvenirs = {}, snapTimer = 0;
 try { souvenirs = JSON.parse(localStorage.getItem(SOUV_KEY)) || {}; } catch (_) { souvenirs = {}; }
+delete souvenirs.vie; // la Cité de Conway a quitté le monde
+memory.set('vie', null);
 function scheduleSnapshot(id, ms = 6800) {
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {

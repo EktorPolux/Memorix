@@ -1,7 +1,7 @@
 // Sève — L'Envol : tu t'endors, et tu voles. Le monde n'existe que dans une carte de hauteurs (rendu « Voxel Space »,
-// Comanche, 1992), mais il rêve : ses couleurs glissent d'une palette à l'autre, des îles flottent avec leurs cascades,
-// des baleines nagent dans le ciel, des lanternes montent vers toi, une planète à anneaux se lève, et tout en haut,
-// le ciel devient le miroir de la terre.
+// Comanche, 1992), mais il rêve, à l'heure bleue : le soleil ne fait que frôler l'horizon, et le monde glisse entre
+// un crépuscule violet et une aube de pêche. Des îles flottent avec leurs cascades, des baleines nagent dans le ciel,
+// des lanternes montent vers toi, une planète à anneaux veille, et tout en haut, le ciel devient le miroir de la terre.
 import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, rgba, mixRgb, makeCanvas, rng, hslToRgb } from '../engine.js';
 
 export const mood = {
@@ -39,12 +39,15 @@ function periodicNoise(seed) {
   };
 }
 
-// Deux palettes de rêve : l'aube rose, et l'or turquoise. Le monde glisse lentement de l'une à l'autre.
+// Deux heures bleues : le crépuscule (violets, rose sombre) et l'aube (bleu nuit, lavande, pêche).
+// Le monde glisse lentement de l'une à l'autre ; il n'y fait jamais grand jour.
 const PAL = {
-  A: { deep: [118, 148, 222], shallow: [174, 214, 238], sand: [255, 224, 214], meadow0: [176, 226, 190], meadow1: [216, 240, 206], forest: [146, 200, 198], rock0: [196, 166, 216], rock1: [226, 202, 238], snow: [255, 238, 248] },
-  B: { deep: [90, 186, 212], shallow: [152, 232, 226], sand: [255, 236, 184], meadow0: [238, 206, 142], meadow1: [252, 228, 172], forest: [226, 160, 180], rock0: [160, 178, 232], rock1: [198, 212, 246], snow: [255, 250, 228] },
+  A: { deep: [22, 22, 64], shallow: [58, 46, 108], sand: [150, 88, 108], meadow0: [70, 48, 104], meadow1: [102, 66, 124], forest: [44, 34, 82], rock0: [88, 58, 106], rock1: [120, 84, 128], snow: [190, 144, 176] },
+  B: { deep: [14, 30, 66], shallow: [40, 76, 114], sand: [168, 116, 116], meadow0: [52, 70, 108], meadow1: [82, 96, 132], forest: [32, 46, 86], rock0: [80, 72, 116], rock1: [116, 100, 144], snow: [204, 164, 164] },
 };
-const FLOWERS = [[255, 168, 204], [255, 238, 140], [204, 172, 255], [255, 255, 255], [255, 196, 150]];
+const FLOWERS = [[226, 110, 160], [236, 176, 102], [168, 128, 226], [214, 206, 240], [236, 132, 112]];
+// le soleil couchant, vu depuis la carte (il est à l'azimut 2,2 dans le ciel) : les pentes qui lui font face rougeoient
+const SUN_X = -Math.sin(2.2), SUN_Y = -Math.cos(2.2), AFTERGLOW = [255, 146, 118];
 const pack = c => (Math.min(255, c[2] | 0) << 16) | (Math.min(255, c[1] | 0) << 8) | Math.min(255, c[0] | 0);
 
 function buildWorld(seed) {
@@ -73,7 +76,8 @@ function buildWorld(seed) {
     const i = y * MAP + x, h = hgt[i];
     const dx = at(x + 1, y) - at(x - 1, y), dy = at(x, y + 1) - at(x, y - 1);
     const slope = Math.hypot(dx, dy) * 60;
-    const shade = clamp(0.82 + (-dx * 0.7 - dy * 0.7) * 24, 0.5, 1.28);
+    const shade = clamp(0.84 + (-dx * 0.7 - dy * 0.7) * 20, 0.58, 1.2);
+    const glowK = clamp(-(dx * SUN_X + dy * SUN_Y) * 26, 0, 1) * smoothstep(WATER, WATER + 0.12, h);
     const j = 1 + (R() - 0.5) * 0.06;
     const flower = h > WATER + 0.03 && h < 0.52 && slope < 1.4 && R() < 0.07 ? FLOWERS[(R() * FLOWERS.length) | 0] : null;
     for (const [P, out] of [[PAL.A, colA], [PAL.B, colB]]) {
@@ -86,6 +90,8 @@ function buildWorld(seed) {
       else if (h > 0.5) c = P.forest;
       else c = mixRgb(P.meadow0, P.meadow1, clamp((h - WATER) * 4, 0, 1));
       const k = (h < WATER ? 1 : shade) * j;
+      // la lumière rasante du couchant sur les pentes qui lui font face
+      if (glowK > 0) c = mixRgb(c, AFTERGLOW, glowK * 0.32);
       out[i] = pack([c[0] * k, c[1] * k, c[2] * k]);
     }
     H[i] = (h < WATER ? WATER : h) * HS; // la surface de l'eau est plate
@@ -119,43 +125,48 @@ function makeIsland(kind, seed) {
   const R = rng(seed), c = makeCanvas(240, 260), g = c.getContext('2d');
   const tipX = 112 + R() * 20;
   const rock = g.createLinearGradient(0, 80, 0, 236);
-  rock.addColorStop(0, '#c8a8d8'); rock.addColorStop(0.6, '#8f7aa8'); rock.addColorStop(1, '#5c4f78');
+  rock.addColorStop(0, '#7c6294'); rock.addColorStop(0.6, '#4a3a6c'); rock.addColorStop(1, '#241c42');
   g.fillStyle = rock;
   g.beginPath(); g.moveTo(36, 82);
   g.bezierCurveTo(52, 140, 92, 188, tipX, 236);
   g.bezierCurveTo(148, 190, 190, 140, 204, 82);
   g.closePath(); g.fill();
-  g.strokeStyle = 'rgba(70,55,95,0.35)'; g.lineWidth = 1.5;
+  g.strokeStyle = 'rgba(24,16,44,0.45)'; g.lineWidth = 1.5;
   for (let k = 0; k < 6; k++) { const x = 60 + k * 24; g.beginPath(); g.moveTo(x, 90); g.quadraticCurveTo(x + 8, 140, tipX + (x - 120) * 0.2, 200 - Math.abs(x - 120) * 0.4); g.stroke(); }
-  g.strokeStyle = 'rgba(120,170,120,0.7)'; g.lineWidth = 1.2;
+  g.strokeStyle = 'rgba(86,120,118,0.65)'; g.lineWidth = 1.2;
   for (let k = 0; k < 7; k++) { const x = 50 + R() * 140; g.beginPath(); g.moveTo(x, 96); g.quadraticCurveTo(x + (R() - 0.5) * 20, 130, x + (R() - 0.5) * 10, 150 + R() * 40); g.stroke(); }
   // la cascade, qui tombe dans le vide
   const wf = g.createLinearGradient(0, 84, 0, 258);
-  wf.addColorStop(0, 'rgba(230,245,255,0.9)'); wf.addColorStop(1, 'rgba(230,245,255,0)');
+  wf.addColorStop(0, 'rgba(196,214,255,0.8)'); wf.addColorStop(1, 'rgba(196,214,255,0)');
   g.fillStyle = wf;
   g.fillRect(170, 84, 9, 176);
   const top = g.createLinearGradient(0, 62, 0, 100);
-  top.addColorStop(0, '#d6f2c8'); top.addColorStop(1, '#9fcfaa');
+  top.addColorStop(0, '#8c9cb4'); top.addColorStop(1, '#4e6478');
   g.fillStyle = top;
   g.beginPath(); g.ellipse(120, 82, 86, 22, 0, 0, TAU); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.25)';
+  // le liseré du couchant sur le bord du pré
+  g.fillStyle = 'rgba(255,160,130,0.22)';
   g.beginPath(); g.ellipse(108, 76, 60, 9, 0, 0, TAU); g.fill();
   const tree = (x, s, col) => {
-    g.strokeStyle = '#7a5a68'; g.lineWidth = 4 * s; g.beginPath(); g.moveTo(x, 80); g.lineTo(x, 80 - 34 * s); g.stroke();
+    g.strokeStyle = '#3a2a40'; g.lineWidth = 4 * s; g.beginPath(); g.moveTo(x, 80); g.lineTo(x, 80 - 34 * s); g.stroke();
     g.fillStyle = col; g.beginPath(); g.arc(x, 80 - 46 * s, 22 * s, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.3)'; g.beginPath(); g.arc(x - 7 * s, 80 - 52 * s, 9 * s, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,170,140,0.28)'; g.beginPath(); g.arc(x - 7 * s, 80 - 52 * s, 9 * s, 0, TAU); g.fill();
   };
-  if (kind === 0) tree(118, 1.15, '#ffb3d1');
+  if (kind === 0) tree(118, 1.15, '#b0628c');
   else if (kind === 1) {
-    g.fillStyle = '#fff3e0'; g.fillRect(96, 50, 40, 30);
-    g.fillStyle = '#ff9f9f'; g.beginPath(); g.moveTo(90, 52); g.lineTo(116, 30); g.lineTo(142, 52); g.fill();
-    g.fillStyle = '#ffd88a'; g.fillRect(110, 60, 10, 12);
-    tree(160, 0.7, '#b9e4ff');
+    // une maison, et sa fenêtre allumée
+    g.fillStyle = '#8a7488'; g.fillRect(96, 50, 40, 30);
+    g.fillStyle = '#6a3a56'; g.beginPath(); g.moveTo(90, 52); g.lineTo(116, 30); g.lineTo(142, 52); g.fill();
+    const win = g.createRadialGradient(115, 66, 0, 115, 66, 22);
+    win.addColorStop(0, 'rgba(255,196,110,0.55)'); win.addColorStop(1, 'rgba(255,196,110,0)');
+    g.fillStyle = win; g.fillRect(90, 42, 50, 46);
+    g.fillStyle = '#ffd08a'; g.fillRect(110, 60, 10, 12);
+    tree(160, 0.7, '#5a6aa8');
   } else if (kind === 2) {
-    g.fillStyle = '#fff6ea'; g.beginPath(); g.moveTo(108, 80); g.lineTo(114, 30); g.lineTo(126, 30); g.lineTo(132, 80); g.fill();
-    g.strokeStyle = '#ffb38a'; g.lineWidth = 3;
+    g.fillStyle = '#9a8a9c'; g.beginPath(); g.moveTo(108, 80); g.lineTo(114, 30); g.lineTo(126, 30); g.lineTo(132, 80); g.fill();
+    g.strokeStyle = '#d8906a'; g.lineWidth = 3;
     for (let k = 0; k < 4; k++) { const a = (k / 4) * TAU + 0.4; g.beginPath(); g.moveTo(120, 32); g.lineTo(120 + Math.cos(a) * 26, 32 + Math.sin(a) * 26); g.stroke(); }
-  } else { tree(96, 0.9, '#c7b3ff'); tree(146, 1, '#ffe08a'); }
+  } else { tree(96, 0.9, '#7a62b0'); tree(146, 1, '#b8885a'); }
   return c;
 }
 
@@ -176,10 +187,13 @@ export function create(api) {
   }
   const SIN = new Float32Array(1024);
   for (let i = 0; i < 1024; i++) SIN[i] = Math.sin((i / 1024) * TAU);
-  const cranes = Array.from({ length: 9 }, (_, i) => ({ ox: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 24, oy: Math.ceil(i / 2) * 11, ph: Math.random() * TAU, c: [[255, 214, 230], [214, 246, 230], [255, 244, 214], [224, 214, 255]][i % 4] }));
+  const cranes = Array.from({ length: 9 }, (_, i) => ({ ox: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 24, oy: Math.ceil(i / 2) * 11, ph: Math.random() * TAU, c: [[226, 170, 196], [168, 204, 200], [232, 198, 160], [184, 168, 228]][i % 4] }));
+  // des nuages noctulescents : à quatre-vingts kilomètres, encore éclairés par le soleil couché, d'un bleu d'argent
+  const nlc = [{ az: 1.75, w: 1.7, el: 0.6, f: 7, a: 0.11 }, { az: 2.65, w: 1.3, el: 0.7, f: 9, a: 0.085 }, { az: 0.7, w: 1.2, el: 0.52, f: 6, a: 0.07 }];
   const stars = Array.from({ length: 260 }, () => ({ az: Math.random() * TAU, el: Math.random() * 0.95, b: Math.random(), tw: 0.5 + Math.random() * 3 }));
   const clouds = Array.from({ length: 14 }, (_, i) => ({ az: Math.random() * TAU, el: 0.04 + Math.random() * 0.3, s: 0.6 + Math.random(), drift: (Math.random() - 0.5) * 0.004, tint: i % 3 }));
-  const cloudImgs = [[255, 220, 230], [255, 240, 210], [230, 225, 255]].map(tc => {
+  // des nuages éclairés par en dessous : rose sombre, ambre, et un violet de traîne
+  const cloudImgs = [[214, 120, 150], [236, 150, 118], [128, 106, 190]].map(tc => {
     const c = makeCanvas(128, 64), g = c.getContext('2d');
     for (let i = 0; i < 9; i++) {
       const x = 20 + Math.random() * 88, y = 22 + Math.random() * 20, r = 14 + Math.random() * 16;
@@ -203,16 +217,20 @@ export function create(api) {
   resize(W, H);
 
   const groundAt = (x, y) => HM[(((y | 0) & MASK) << 9) | ((x | 0) & MASK)];
-  // le rêve n'a pas de nuit noire : la nuit y est lavande, et l'heure glisse entre deux ciels
+  // l'heure bleue, sans fin : le soleil frôle l'horizon sans jamais monter, et le ciel glisse
+  // entre un crépuscule violet et une aube de pêche
   function skyState() {
     const ph = (clock / DAY) % 1;
-    const sun = Math.sin(ph * TAU - Math.PI / 2);
-    const day = smoothstep(-0.3, 0.3, sun), dusk = Math.exp(-Math.pow(sun / 0.25, 2));
+    const sun = 0.05 * Math.sin(ph * TAU) - 0.035;
     const md = 0.5 + 0.5 * Math.sin(clock * 0.021);
-    const top = mixRgb(mixRgb(mixRgb([44, 30, 96], [22, 44, 92], md), mixRgb([122, 172, 236], [152, 124, 222], md), day), [250, 160, 158], dusk * 0.4);
-    const fog = mixRgb(mixRgb(mixRgb([128, 96, 176], [76, 108, 168], md), mixRgb([255, 216, 222], [202, 240, 230], md), day), [255, 184, 146], dusk * 0.5);
-    const tint = mixRgb([0.6, 0.56, 0.82], [1, 1, 1], day);
-    return { ph, sun, day, dusk, top, fog, tint, md };
+    const low = smoothstep(0.015, -0.085, sun);
+    const dim = (c, k) => mixRgb(c, [6, 6, 20], k);
+    const top = dim(mixRgb([16, 12, 44], [8, 20, 52], md), low * 0.35);
+    const up = dim(mixRgb([50, 28, 90], [34, 48, 104], md), low * 0.3);
+    const lo = dim(mixRgb([118, 54, 104], [104, 84, 142], md), low * 0.28);
+    const hor = dim(mixRgb([194, 102, 100], [210, 140, 134], md), low * 0.22);
+    const fog = mixRgb(hor, lo, 0.5);
+    return { ph, sun, day: 0.22 * (1 - low), dusk: 1, top, up, lo, hor, fog, tint: [0.95, 0.9, 1], md, low };
   }
 
   // ——— Le rendu : de près vers le loin, colonne par colonne, avec un tampon des hauteurs déjà dessinées
@@ -224,7 +242,7 @@ export function create(api) {
     const scale = RH * 0.92;
     const DIST = q < 0.8 ? 520 : 700;
     const [fr, fg, fb] = st.fog, [tr, tg, tb] = st.tint;
-    const night = 1 - st.day, m = 0.5 + 0.5 * Math.sin(clock * 0.045), im = 1 - m;
+    const night = 1 - st.day, m = st.md, im = 1 - m;
     const shimmer = (clock * 60) | 0;
     let z = 1, dz = 0.55;
     while (z < DIST) {
@@ -240,7 +258,7 @@ export function create(api) {
         if (sy < yb) {
           const ca = colA[mi], cb = colB[mi];
           let r = ((ca & 255) * im + (cb & 255) * m) * tr, g = (((ca >> 8) & 255) * im + ((cb >> 8) & 255) * m) * tg, b = (((ca >> 16) & 255) * im + ((cb >> 16) & 255) * m) * tb;
-          if (water[mi]) { const sh = SIN[((plx * 7 + ply * 5) | 0) + shimmer & 1023] * 16 + SIN[((plx * 3 - ply * 9) | 0) - shimmer & 1023] * 10; r += sh; g += sh; b += sh * 0.8; } // l'eau nacrée qui miroite
+          if (water[mi]) { const sh = SIN[((plx * 7 + ply * 5) | 0) + shimmer & 1023] * 10 + SIN[((plx * 3 - ply * 9) | 0) - shimmer & 1023] * 7; r += sh * 1.15; g += sh * 0.62; b += sh * 0.9; } // l'eau sombre, où l'horizon miroite
           if (night > 0.3 && glows[mi]) { const gk = night; const c = glows[mi]; r += (c === 1 ? 140 : c === 2 ? 60 : 120) * gk; g += (c === 1 ? 110 : c === 2 ? 140 : 70) * gk; b += (c === 1 ? 60 : c === 2 ? 160 : 170) * gk; }
           r += (fr - r) * fog; g += (fg - g) * fog; b += (fb - b) * fog;
           const px = (255 << 24) | ((b > 255 ? 255 : b | 0) << 16) | ((g > 255 ? 255 : g | 0) << 8) | (r > 255 ? 255 : r | 0);
@@ -363,25 +381,33 @@ export function create(api) {
 
   // ——— Le ciel du rêve
   function drawPlanet(ctx, x, y, R) {
-    // l'anneau de derrière, la planète, puis l'anneau de devant
+    // l'anneau de derrière, la planète, puis l'anneau de devant ; le soleil, couché à sa gauche, n'en éclaire que le bord
     const ring = (front) => {
       ctx.save();
       ctx.translate(x, y); ctx.rotate(-0.32); ctx.scale(1, 0.26);
       const g = ctx.createRadialGradient(0, 0, R * 1.25, 0, 0, R * 2.1);
-      g.addColorStop(0, 'rgba(255,230,240,0)'); g.addColorStop(0.25, 'rgba(255,226,236,0.55)'); g.addColorStop(0.55, 'rgba(214,226,255,0.35)'); g.addColorStop(0.75, 'rgba(255,240,214,0.45)'); g.addColorStop(1, 'rgba(255,240,214,0)');
+      g.addColorStop(0, 'rgba(210,150,180,0)'); g.addColorStop(0.25, 'rgba(206,140,170,0.42)'); g.addColorStop(0.55, 'rgba(120,120,190,0.24)'); g.addColorStop(0.75, 'rgba(226,160,140,0.32)'); g.addColorStop(1, 'rgba(226,160,140,0)');
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(0, 0, R * 2.1, front ? 0 : Math.PI, front ? Math.PI : TAU); ctx.arc(0, 0, R * 1.25, front ? Math.PI : TAU, front ? 0 : Math.PI, true); ctx.fill();
       ctx.restore();
     };
     ring(false);
-    const g = ctx.createLinearGradient(x - R, y - R, x + R, y + R);
-    g.addColorStop(0, '#ffe1ec'); g.addColorStop(0.3, '#ffc7d9'); g.addColorStop(0.45, '#f6d9ff'); g.addColorStop(0.6, '#d7c8ff'); g.addColorStop(0.8, '#ffdcc2'); g.addColorStop(1, '#f0b8c8');
+    const g = ctx.createLinearGradient(x - R, y - R * 0.25, x + R, y + R * 0.25);
+    g.addColorStop(0, '#b06a86'); g.addColorStop(0.2, '#6e3e74'); g.addColorStop(0.5, '#33245a'); g.addColorStop(1, '#120e2c');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
-    const sh = ctx.createRadialGradient(x - R * 0.4, y - R * 0.4, R * 0.2, x, y, R);
-    sh.addColorStop(0, 'rgba(255,255,255,0.25)'); sh.addColorStop(0.7, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(90,60,140,0.35)');
-    ctx.fillStyle = sh;
-    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+    // des bandes de nuages, à peine
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.clip();
+    for (let k = 0; k < 5; k++) { ctx.fillStyle = `rgba(255,190,210,${0.035 + (k % 2) * 0.025})`; ctx.beginPath(); ctx.ellipse(x, y - R * 0.6 + k * R * 0.3, R * 1.2, R * 0.07, -0.12, 0, TAU); ctx.fill(); }
+    ctx.restore();
+    // le limbe éclairé : un croissant de lumière chaude
+    ctx.globalCompositeOperation = 'lighter';
+    const lim = ctx.createLinearGradient(x - R, y, x - R * 0.35, y);
+    lim.addColorStop(0, 'rgba(255,170,150,0.55)'); lim.addColorStop(1, 'rgba(255,140,170,0)');
+    ctx.fillStyle = lim;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.16, y, R * 1.02, 0, TAU, true); ctx.fill('evenodd');
+    ctx.globalCompositeOperation = 'source-over';
     ring(true);
   }
   function drawWhale(ctx, x, y, L, f, t, alpha) {
@@ -391,7 +417,7 @@ export function create(api) {
     ctx.globalAlpha = alpha;
     const tail = Math.sin(t * 1.4) * L * 0.08;
     const body = ctx.createLinearGradient(0, -L * 0.18, 0, L * 0.18);
-    body.addColorStop(0, '#8ea6e8'); body.addColorStop(0.55, '#b9a6ee'); body.addColorStop(1, '#f2e6ff');
+    body.addColorStop(0, '#1e2458'); body.addColorStop(0.55, '#3a3474'); body.addColorStop(1, '#8a76b4');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.moveTo(L * 0.5, 0);
@@ -401,13 +427,14 @@ export function create(api) {
     ctx.quadraticCurveTo(-L * 0.4, L * 0.06 + tail * 0.3, -L * 0.25, L * 0.1);
     ctx.bezierCurveTo(L * 0.05, L * 0.2, L * 0.45, L * 0.16, L * 0.5, 0);
     ctx.fill();
-    ctx.fillStyle = 'rgba(150,140,230,0.9)';
+    ctx.fillStyle = 'rgba(52,48,112,0.95)';
     ctx.beginPath(); ctx.moveTo(L * 0.12, L * 0.08); ctx.quadraticCurveTo(L * 0.02, L * 0.28 + Math.sin(t * 1.4 + 1) * L * 0.04, -L * 0.06, L * 0.24); ctx.quadraticCurveTo(L * 0.04, L * 0.14, L * 0.12, L * 0.08); ctx.fill();
     ctx.fillStyle = 'rgba(30,30,60,0.8)';
     ctx.beginPath(); ctx.arc(L * 0.36, -L * 0.03, Math.max(1, L * 0.018), 0, TAU); ctx.fill();
     ctx.globalCompositeOperation = 'lighter';
-    const sp = glow([200, 230, 255], 12);
-    for (let k = 0; k < 7; k++) drawGlow(ctx, sp, L * (0.3 - k * 0.09), -L * 0.06 + Math.sin(k * 1.7) * L * 0.03, L * 0.035, alpha * (0.5 + 0.5 * Math.sin(t * 2 + k)));
+    // les points de lumière de la baleine du ciel, comme ceux des bêtes des abysses
+    const sp = glow([120, 230, 255], 12), sp2 = glow([255, 150, 210], 12);
+    for (let k = 0; k < 9; k++) drawGlow(ctx, k % 3 ? sp : sp2, L * (0.34 - k * 0.085), -L * 0.05 + Math.sin(k * 1.7) * L * 0.035, L * 0.04, alpha * (0.6 + 0.4 * Math.sin(t * 2 + k)));
     ctx.restore();
   }
   function drawCrane(ctx, x, y, s, flap, c) {
@@ -424,7 +451,9 @@ export function create(api) {
     const horizonFull = (RH * 0.42 + pitch) * (H / RH);
     const g = ctx.createLinearGradient(0, 0, 0, horizonFull);
     g.addColorStop(0, rgba(st.top));
-    g.addColorStop(1, rgba(st.fog));
+    g.addColorStop(0.42, rgba(st.up));
+    g.addColorStop(0.8, rgba(st.lo));
+    g.addColorStop(1, rgba(st.hor));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     const fov = Math.PI / 2;
@@ -433,31 +462,58 @@ export function create(api) {
     for (const s of stars) {
       const x = azX(s.az);
       if (x < -2 || x > W + 2) continue;
-      const a = (0.25 + (1 - st.day) * 0.65) * (0.6 + 0.4 * Math.sin(t * s.tw + s.az * 9));
+      const a = (0.3 + (1 - st.day) * 0.62) * (0.6 + 0.4 * Math.sin(t * s.tw + s.az * 9)) * smoothstep(0.04, 0.38, s.el);
       ctx.fillStyle = `rgba(255,248,255,${a})`;
       const z = s.b > 0.9 ? 1.8 : 1;
       ctx.fillRect(x, horizonFull - s.el * horizonFull, z, z);
     }
-    // la planète à anneaux et ses deux lunes
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const nc of nlc) {
+      for (let band = 0; band < 3; band++) {
+        ctx.strokeStyle = `rgba(150,200,255,${nc.a * (band === 1 ? 1 : 0.45)})`;
+        ctx.lineWidth = band === 1 ? 1.3 : 3.4;
+        ctx.beginPath();
+        let open = false;
+        for (let k = 0; k <= 48; k++) {
+          const az = nc.az - nc.w / 2 + (k / 48) * nc.w, d = angleDiff(cam.a, az);
+          if (Math.abs(d) > 1.2) { open = false; continue; }
+          const el = nc.el + Math.sin(az * nc.f + t * 0.05 + band * 0.7) * 0.025 + band * 0.016, x = azX(az), y = horizonFull - el * horizonFull;
+          if (open) ctx.lineTo(x, y); else { ctx.moveTo(x, y); open = true; }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    // la planète à anneaux et ses deux lunes, en croissants
     const pAz = 0.9, px = azX(pAz), pR = Math.min(W, H) * 0.24;
     if (px > -pR * 2.5 && px < W + pR * 2.5) drawPlanet(ctx, px, horizonFull - horizonFull * 0.12, pR);
     for (const [az, el, r] of [[pAz + 0.62, 0.45, 0.035], [pAz - 0.75, 0.62, 0.022]]) {
       const x = azX(az);
       if (x < -60 || x > W + 60) continue;
-      const rr = Math.min(W, H) * r;
-      ctx.fillStyle = 'rgba(255,250,240,0.92)';
-      ctx.beginPath(); ctx.arc(x, horizonFull - el * horizonFull, rr, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(200,180,230,0.35)';
-      ctx.beginPath(); ctx.arc(x + rr * 0.3, horizonFull - el * horizonFull - rr * 0.1, rr * 0.8, 0, TAU); ctx.fill();
+      const rr = Math.min(W, H) * r, my = horizonFull - el * horizonFull;
+      ctx.fillStyle = 'rgba(34,26,64,0.85)';
+      ctx.beginPath(); ctx.arc(x, my, rr, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,226,214,0.9)';
+      ctx.beginPath(); ctx.arc(x, my, rr, 0, TAU); ctx.arc(x + rr * 0.35, my - rr * 0.05, rr * 1.02, 0, TAU, true); ctx.fill('evenodd');
     }
     // le soleil, et son halo arc-en-ciel
     const sunAz = 2.2, sx = azX(sunAz), sElev = st.sun, sy = horizonFull - sElev * horizonFull * 0.9;
     ctx.globalCompositeOperation = 'lighter';
-    if (sElev > -0.2) {
-      drawGlow(ctx, glow(mixRgb([255, 236, 214], [255, 160, 140], st.dusk).map(Math.round), 64), sx, sy, Math.min(W, H) * 0.32, 0.5);
-      const R0 = Math.min(W, H) * 0.2;
-      ctx.lineWidth = Math.max(2, R0 * 0.025);
-      for (let k = 0; k < 7; k++) { const c = hslToRgb(k * 45, 90, 70); ctx.strokeStyle = rgba(c, 0.07 * st.day); ctx.beginPath(); ctx.arc(sx, sy, R0 + k * ctx.lineWidth, 0, TAU); ctx.stroke(); }
+    if (sx > -W && sx < W * 2) {
+      drawGlow(ctx, glow([255, 150, 120], 64), sx, sy, Math.min(W, H) * 0.75, 0.22 * (1 - st.low * 0.5));
+      drawGlow(ctx, glow([255, 186, 150], 64), sx, sy, Math.min(W, H) * 0.3, 0.42 * (1 - st.low * 0.6));
+      // les rayons crépusculaires : l'ombre des nuages sous l'horizon, peignée en éventail dans le ciel
+      const L = horizonFull * 1.5;
+      for (let k = 0; k < 11; k++) {
+        const a = -Math.PI / 2 + (k - 5) * 0.2 + Math.sin(t * 0.05 + k * 1.7) * 0.03, wid = 0.035 + (k % 3) * 0.012;
+        const al = (0.05 + 0.035 * Math.sin(t * 0.13 + k * 2.3)) * (1 - st.low * 0.5);
+        if (al <= 0.005) continue;
+        const rg = ctx.createLinearGradient(sx, sy, sx + Math.cos(a) * L, sy + Math.sin(a) * L);
+        rg.addColorStop(0, `rgba(255,170,140,${al})`); rg.addColorStop(1, 'rgba(255,170,140,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a - wid) * L, sy + Math.sin(a - wid) * L); ctx.lineTo(sx + Math.cos(a + wid) * L, sy + Math.sin(a + wid) * L); ctx.fill();
+      }
     }
     for (const f of falling) {
       const k = 1 - f.age / 1.6;
@@ -469,7 +525,7 @@ export function create(api) {
     for (const c of clouds) {
       const x = azX(c.az);
       if (x < -200 || x > W + 200) continue;
-      ctx.globalAlpha = 0.35 + st.day * 0.4;
+      ctx.globalAlpha = 0.34 + st.day * 0.5;
       const w = 230 * c.s;
       ctx.drawImage(cloudImgs[c.tint], x - w / 2, horizonFull - c.el * horizonFull - w * 0.25, w, w / 2);
     }
@@ -528,7 +584,7 @@ export function create(api) {
         const r = 5 * p.k * zoom, x = (p.x - W / 2) * zoom, y = (p.y - H / 2) * zoom;
         if (r < 1.5) return;
         ctx.globalAlpha = fade(p.z) * 0.85;
-        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.strokeStyle = 'rgba(232,214,246,0.5)';
         ctx.lineWidth = Math.max(0.6, r * 0.03);
         ctx.beginPath();
         for (let m = 0; m < 14; m++) { const a = s.rot + (m / 14) * TAU; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
@@ -585,13 +641,13 @@ export function create(api) {
     }
     for (const bb of bubbles) {
       ctx.lineWidth = 1.4;
-      for (let k = 0; k < 6; k++) { const a0 = (k / 6) * TAU + t * 0.5; ctx.strokeStyle = `hsla(${(k * 60 + t * 40) % 360},90%,75%,0.35)`; ctx.beginPath(); ctx.arc(bb.x, bb.y, bb.r, a0, a0 + TAU / 6); ctx.stroke(); }
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      for (let k = 0; k < 6; k++) { const a0 = (k / 6) * TAU + t * 0.5; ctx.strokeStyle = `hsla(${(k * 60 + t * 40) % 360},80%,72%,0.22)`; ctx.beginPath(); ctx.arc(bb.x, bb.y, bb.r, a0, a0 + TAU / 6); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(255,236,240,0.3)';
       ctx.beginPath(); ctx.arc(bb.x - bb.r * 0.35, bb.y - bb.r * 0.4, bb.r * 0.16, 0, TAU); ctx.fill();
     }
-    // un voile de rêve : les bords se teintent doucement
+    // un voile de rêve : les bords s'enfoncent dans le bleu de la nuit
     const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
-    v.addColorStop(0, 'rgba(255,220,240,0)'); v.addColorStop(1, rgba(mixRgb([255, 200, 230], [190, 170, 255], st.md), 0.22));
+    v.addColorStop(0, 'rgba(20,10,40,0)'); v.addColorStop(1, rgba(mixRgb([40, 14, 58], [10, 18, 54], st.md), 0.45));
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
   }

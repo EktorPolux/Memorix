@@ -27,8 +27,9 @@ export function create(api) {
     fade[i] = clamp(1 - Math.pow(d / M, 1.6), 0, 1); // la brume s'efface avant le bord : pas d'hexagone visible
   }
 
-  // ——— Le rendu de la glace : la grille hexagonale est rééchantillonnée en douceur sur une image carrée
-  const RS = q < 0.8 ? 220 : 300;
+  // ——— Le rendu de la glace : la grille hexagonale est rééchantillonnée sur une image carrée assez fine pour l'écran,
+  // avec des bords francs (la glace est là, ou elle n'y est pas), et un fil de lumière vectoriel sur ses arêtes
+  const RS = q < 0.8 ? 340 : 460;
   const rc = makeCanvas(RS, RS), rg = rc.getContext('2d'), rimg = rg.createImageData(RS, RS), rpx = new Uint32Array(rimg.data.buffer);
   const mIdx = new Int32Array(RS * RS), mFq = new Float32Array(RS * RS), mFr = new Float32Array(RS * RS);
   for (let oy = 0; oy < RS; oy++) for (let ox = 0; ox < RS; ox++) {
@@ -38,7 +39,8 @@ export function create(api) {
     if (r0 < 1 || q0 < 1 || r0 >= N - 2 || q0 >= N - 2) { mIdx[o] = -1; continue; }
     mIdx[o] = r0 * N + q0; mFq[o] = qq - q0; mFr[o] = r - r0;
   }
-  const TK = new Float32Array(NN), CR = new Float32Array(NN), CG = new Float32Array(NN), CB = new Float32Array(NN), CA = new Float32Array(NN);
+  const TK = new Float32Array(NN), CR = new Float32Array(NN), CG = new Float32Array(NN), CB = new Float32Array(NN), CA = new Float32Array(NN), ICE = new Uint8Array(NN);
+  let edges = new Path2D(), shadeTick = 0;
 
   let W = api.W, H = api.H, cx = 0, cy = 0, cell = 1;
   let beta = 0.4, gamma = 0.001, breath = 0, flakeT = 0, maxR = 0, frozen = 0, spf = 2, acc = 0, lastNoteR = 0, done = 0;
@@ -135,19 +137,53 @@ export function create(api) {
       r += (255 - r) * e; g += (255 - g) * e; b += (255 - b) * e;
       CR[i] = r; CG[i] = g; CB[i] = b; CA[i] = clamp(0.32 + T * 0.38 + edge * 0.35 + spec * 0.3, 0, 0.97);
     }
+    // chaque texel : la vapeur d'un côté, la glace de l'autre, et entre les deux un bord d'un seul texel
+    for (let i = 0; i < NN; i++) ICE[i] = TK[i] > 0 ? 1 : 0;
+    const K = (RS / (2 * M)) * 1.15;
     for (let o = 0; o < RS * RS; o++) {
       const i = mIdx[o];
       if (i < 0) { rpx[o] = 0; continue; }
-      const fq = mFq[o], frr = mFr[o];
+      const fq = mFq[o], frr = mFr[o], j = i + N;
       const w00 = (1 - fq) * (1 - frr), w10 = fq * (1 - frr), w01 = (1 - fq) * frr, w11 = fq * frr;
-      const j = i + N;
-      const a = CA[i] * w00 + CA[i + 1] * w10 + CA[j] * w01 + CA[j + 1] * w11;
+      const I00 = ICE[i], I10 = ICE[i + 1], I01 = ICE[j], I11 = ICE[j + 1];
+      const wi = w00 * I00 + w10 * I10 + w01 * I01 + w11 * I11, wh = 1 - wi;
+      let r = 130, g = 175, b = 235, a = 0;
+      if (wh > 1e-4) a = (CA[i] * w00 * (1 - I00) + CA[i + 1] * w10 * (1 - I10) + CA[j] * w01 * (1 - I01) + CA[j + 1] * w11 * (1 - I11)) / wh;
+      if (wi > 1e-4) {
+        const e = (wi - 0.5) * K + 0.5;
+        if (e > 0) {
+          const k = e > 1 ? 1 : e, i00 = w00 * I00, i10 = w10 * I10, i01 = w01 * I01, i11 = w11 * I11, inv = 1 / wi;
+          r += ((CR[i] * i00 + CR[i + 1] * i10 + CR[j] * i01 + CR[j + 1] * i11) * inv - r) * k;
+          g += ((CG[i] * i00 + CG[i + 1] * i10 + CG[j] * i01 + CG[j + 1] * i11) * inv - g) * k;
+          b += ((CB[i] * i00 + CB[i + 1] * i10 + CB[j] * i01 + CB[j + 1] * i11) * inv - b) * k;
+          a += ((CA[i] * i00 + CA[i + 1] * i10 + CA[j] * i01 + CA[j + 1] * i11) * inv - a) * k;
+        }
+      }
       if (a < 0.004) { rpx[o] = 0; continue; }
-      const r = CR[i] * w00 + CR[i + 1] * w10 + CR[j] * w01 + CR[j + 1] * w11;
-      const g = CG[i] * w00 + CG[i + 1] * w10 + CG[j] * w01 + CG[j + 1] * w11;
-      const b = CB[i] * w00 + CB[i + 1] * w10 + CB[j] * w01 + CB[j + 1] * w11;
       rpx[o] = ((Math.min(1, a) * 255) << 24) | (Math.min(255, b) << 16) | (Math.min(255, g) << 8) | Math.min(255, r);
     }
+    // les arêtes, en vecteurs (carrés qui marchent sur la grille, en unités de cellule autour du centre)
+    const P = new Path2D(), X = (r, qq) => qq - M + (r - M) / 2, Y = r => (r - M) * SQ3;
+    const seg = (r1, q1, r2, q2) => { P.moveTo(X(r1, q1), Y(r1)); P.lineTo(X(r2, q2), Y(r2)); };
+    for (let r = 1; r < N - 2; r++) {
+      const row = r * N;
+      for (let qq = 1; qq < N - 2; qq++) {
+        const i = row + qq, c = ICE[i] * 8 + ICE[i + 1] * 4 + ICE[i + N + 1] * 2 + ICE[i + N];
+        if (c === 0 || c === 15) continue;
+        const T = [r, qq + 0.5], Rr = [r + 0.5, qq + 1], B = [r + 1, qq + 0.5], L = [r + 0.5, qq];
+        switch (c) {
+          case 1: case 14: seg(L[0], L[1], B[0], B[1]); break;
+          case 2: case 13: seg(B[0], B[1], Rr[0], Rr[1]); break;
+          case 3: case 12: seg(L[0], L[1], Rr[0], Rr[1]); break;
+          case 4: case 11: seg(T[0], T[1], Rr[0], Rr[1]); break;
+          case 6: case 9: seg(T[0], T[1], B[0], B[1]); break;
+          case 7: case 8: seg(T[0], T[1], L[0], L[1]); break;
+          case 5: seg(T[0], T[1], Rr[0], Rr[1]); seg(L[0], L[1], B[0], B[1]); break;
+          case 10: seg(T[0], T[1], L[0], L[1]); seg(B[0], B[1], Rr[0], Rr[1]); break;
+        }
+      }
+    }
+    edges = P;
     rg.putImageData(rimg, 0, 0);
   }
 
@@ -214,7 +250,7 @@ export function create(api) {
       audio.note(Math.round(maxR / 6), { type: 'glass', vel: 0.05, dur: 2.2, send: 0.6, pan: Math.sin(t) * 0.5 });
     }
     if (maxR >= M * 0.86 || flakeT > 45) finishFlake();
-    shade(t);
+    if (++shadeTick % 2 === 0 || flakeT < 0.1) shade(t);
 
     const sh = shapeName(), lab = `flocon n° ${done + 1} · ${sh}`;
     if (lab !== label) { label = lab; api.label(lab); }
@@ -276,6 +312,19 @@ export function create(api) {
     ctx.globalAlpha = 0.18;
     ctx.drawImage(rc, cx - size / 2, cy - size / 2, size, size);
     ctx.globalAlpha = 1;
+    // le fil de lumière sur les arêtes : tracé en vecteurs, il reste net quelle que soit la finesse de l'écran
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(cell, cell);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(200,225,255,0.22)';
+    ctx.lineWidth = 2.6 / cell;
+    ctx.stroke(edges);
+    ctx.strokeStyle = 'rgba(240,248,255,0.62)';
+    ctx.lineWidth = 0.9 / cell;
+    ctx.stroke(edges);
+    ctx.restore();
     drawGlow(ctx, glow([170, 200, 255], 64), cx, cy, maxR * cell * 1.3 + 40, 0.1 + breath * 0.3);
     const gl = glow([240, 248, 255], 16, 0.3);
     for (const g of glints) { const k = Math.sin((g.t / g.life) * Math.PI); drawGlow(ctx, gl, cx + g.x, cy + g.y, 5 + k * 6, k * 0.9); }

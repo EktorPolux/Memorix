@@ -207,9 +207,15 @@ export function createEngine(canvas) {
   // Petits écrans tactiles : on vise la fluidité avant la finesse
   if (eng.coarse) { eng.baseDpr = Math.min(eng.baseDpr, 1.75); eng.quality = 0.8; }
 
+  // Redimensionner vide le canvas : on ne le fait que si la taille ou la finesse ont vraiment changé
+  // (sur téléphone, le navigateur annonce des redimensionnements qui n'en sont pas, et l'image clignotait)
+  let sizeKey = '';
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     eng.dpr = Math.max(0.6, eng.baseDpr * eng.dprScale);
+    const key = W + 'x' + H + '@' + eng.dpr;
+    if (key === sizeKey) return;
+    sizeKey = key;
     canvas.width = Math.round(W * eng.dpr);
     canvas.height = Math.round(H * eng.dpr);
     eng.W = W;
