@@ -1,5 +1,6 @@
 // Sève — Le Bassin Primordial : six chimies, une matrice d'attirances, et des êtres qui émergent sous le microscope.
 import { TAU, clamp, lerp, glow, drawGlow, rgba, makeCanvas } from '../engine.js';
+import { tardigrade } from '../etres.js';
 
 export const mood = {
   root: 110, scale: 'dorian', wave: 'sine', chord: [0, 7, 10, 14], pad: 0.055, cutoff: 680, lfo: 0.035, droneOct: 1,
@@ -25,6 +26,7 @@ export function create(api) {
   const count = new Int32Array(CELLS * CELLS), start = new Int32Array(CELLS * CELLS + 1), order = new Int32Array(N), cellOf = new Int32Array(N);
 
   let W = api.W, H = api.H, cx = 0, cy = 0, R = 1;
+  const bear = tardigrade(); // un ourson d'eau traverse parfois la goutte
   let trail = null, tctx = null, D = 0, dprT = 1;
   let era = 0, eraT = 0, trans = 1, eraName = '';
   let drops = 0, dropLog = [], labelTaps = [], lucaT = -1;
@@ -147,6 +149,7 @@ export function create(api) {
 
   function update(dt, t) {
     eraT += dt;
+    bear.update(dt, t, { cx, cy, R });
     if (eraT > ERA_LEN) newEra();
     if (trans < 1) {
       trans = Math.min(1, trans + dt / 4);
@@ -201,6 +204,7 @@ export function create(api) {
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
     ctx.drawImage(trail, cx - R - 12, cy - R - 12, D / dprT, D / dprT);
+    bear.draw(ctx, t, { body: 'rgba(170,215,225,0.07)', rim: 'rgba(190,240,255,0.42)', gran: 'rgba(210,245,255,0.35)', eye: 'rgba(10,20,25,0.85)' });
     // réticule
     ctx.strokeStyle = 'rgba(160,230,255,0.05)';
     ctx.lineWidth = 1;
@@ -270,6 +274,8 @@ export function create(api) {
   // ——— Gestes
   function tap(p) {
     const t = engine.t;
+    // le tardigrade qu'on touche se met en tonnelet
+    if (bear.poke(p.x, p.y)) { audio.note(9, { type: 'glass', vel: 0.05, dur: 1.2, oct: 1 }); return; }
     // l'étiquette de l'échantillon : trois touches, et l'ancêtre commun apparaît
     if (Math.abs(p.x - cx) < 110 && p.y < cy - R + 4 && p.y > cy - R - 34) {
       labelTaps = labelTaps.filter(x => t - x < 3);

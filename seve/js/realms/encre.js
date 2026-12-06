@@ -3,6 +3,7 @@
 // un contour, déformé point par point par les transformations exactes du marbrage mathématique (Jaffer, Lu et al., 2012),
 // subdivisé là où il s'étire. L'encre reste nette à toutes les échelles.
 import { TAU, clamp, glow, drawGlow, makeLayer, blit, makeCanvas, rgba, mixRgb, makeNoise } from '../engine.js';
+import { koi } from '../etres.js';
 
 export const mood = {
   root: 130.81, scale: 'hirajoshi', wave: 'sine', chord: [0, 7, 15], pad: 0.04, cutoff: 900, lfo: 0.02,
@@ -24,6 +25,7 @@ const PAPER = [238, 230, 214];
 
 export function create(api) {
   const { audio, secrets, engine } = api;
+  const carp = koi(); // sous l'encre, de temps en temps, une carpe passe
   const q = engine.quality;
   const noise = makeNoise(77);
   let W = api.W, H = api.H;
@@ -32,7 +34,13 @@ export function create(api) {
   const ripples = [], specks = [];
   let inkIdx = 0, holdDrop = null, stroke = null, printFx = null, comb = 0;
   let ringAt = null, ringCount = 0, total = 0, lastWater = true, idleDrop = 0;
-  const BUDGET = q < 0.8 ? 24000 : 48000, MAXE = q < 0.8 ? 6.5 : 5, MINE = 0.75;
+  // un budget de points : au-delà, on simplifie les contours (invisiblement), puis les plus vieilles gouttes s'en vont
+  const small = engine.coarse || q < 0.8;
+  const BUDGET = small ? 12000 : 20000, MAXE = small ? 6.5 : 5, MINE = 0.9;
+  // pendant un geste, l'encre se peint en demi-résolution (quatre fois moins de pixels) ; dès que le doigt se lève,
+  // elle redevient parfaitement nette
+  let low = null, active = 0, lowShown = false;
+  let pend = null;
   const baseR = () => clamp(Math.min(W, H) * 0.05, 18, 44);
 
   // ——— La barre : les encres, l'eau claire, le peigne, et le papier pour un tirage
@@ -66,9 +74,10 @@ export function create(api) {
   // ——— Les transformations : chaque point de chaque contour est déplacé, et l'on subdivise là où la courbe s'étire
   const tmp = [0, 0];
   const offscreen = (x, y) => x < -80 || x > W + 80 || y < -80 || y > H + 80;
+  let cap = 0;
   function subdivide(ax, ay, tax, tay, bx, by, tbx, tby, out, map, depth) {
     const tol = offscreen(tax, tay) && offscreen(tbx, tby) ? MAXE * 10 : MAXE;
-    if (depth > 9 || Math.abs(tbx - tax) + Math.abs(tby - tay) <= tol) return;
+    if (depth > 6 || out.length > cap || Math.abs(tbx - tax) + Math.abs(tby - tay) <= tol) return;
     const mx = (ax + bx) / 2, my = (ay + by) / 2;
     map(mx, my, tmp);
     const tmx = tmp[0], tmy = tmp[1];
@@ -80,6 +89,7 @@ export function create(api) {
     const p = d.pts, n = p.length / 2;
     if (n < 3) return;
     const out = [];
+    cap = p.length * 3 + 600; // jamais plus du triple de points par geste : une courbe ne peut pas exploser
     let ax = p[0], ay = p[1];
     map(ax, ay, tmp);
     let tax = tmp[0], tay = tmp[1];
@@ -99,6 +109,16 @@ export function create(api) {
       if (Math.abs(x - lx) + Math.abs(y - ly) > tol) res.push(x, y);
     }
     d.pts = res.length >= 6 ? res : out;
+    bound(d);
+  }
+  function bound(d) {
+    const p = d.pts;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) {
+      const x = p[i], y = p[i + 1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    d.bb = [x0, y0, x1, y1];
   }
   // la goutte : z ← c + (z − c)·√(1 + r²/|z − c|²) — elle repousse tout, sans rien effacer, et conserve les aires
   function pushDrop(cx, cy, R2, except) {
@@ -114,13 +134,19 @@ export function create(api) {
   // le trait : une poussée le long du doigt, qui s'efface en s'éloignant de lui
   function pushStroke(x0, y0, x1, y1, z, sg) {
     const mx = x1 - x0, my = y1 - y0, L = Math.hypot(mx, my) || 1, ux = mx / L, uy = my / L, s2 = 2 * sg * sg;
+    // au-delà de quatre sigmas, la poussée ne déplace plus rien : on ne touche qu'aux gouttes proches du trait
+    const reach = sg * 4 + Math.abs(z), bx0 = Math.min(x0, x1) - reach, bx1 = Math.max(x0, x1) + reach, by0 = Math.min(y0, y1) - reach, by1 = Math.max(y0, y1) + reach;
     const map = (x, y, o) => {
       const px = x - x0, py = y - y0, al = px * ux + py * uy, pe = -px * uy + py * ux;
       const a = al < 0 ? al : al > L ? al - L : 0;
       const f = Math.exp(-(pe * pe + a * a) / s2);
       o[0] = x + ux * z * f; o[1] = y + uy * z * f;
     };
-    for (const d of drops) warp(d, map);
+    for (const d of drops) {
+      const b = d.bb;
+      if (b && (b[2] < bx0 || b[0] > bx1 || b[3] < by0 || b[1] > by1)) continue;
+      warp(d, map);
+    }
     for (const s of specks) { map(s.x, s.y, tmp); s.x = tmp[0]; s.y = tmp[1]; }
   }
   function circle(cx, cy, R) {
@@ -135,16 +161,27 @@ export function create(api) {
   }
   function addDrop(cx, cy, R, ink) {
     pushDrop(cx, cy, R * R, null);
-    const d = { ink, c: inkColor(ink), pts: circle(cx, cy, R) };
+    const d = { ink, c: inkColor(ink), pts: circle(cx, cy, R), bb: [cx - R, cy - R, cx + R, cy + R] };
     drops.push(d);
     trim();
     dirty = true;
     return d;
   }
-  // trop de points : les plus vieilles gouttes, repoussées au loin, s'en vont
+  // trop de points : d'abord on simplifie (des points plus proches qu'un pixel n'apportent rien), puis les plus vieilles
+  // gouttes, repoussées au loin, s'en vont
+  const count = () => { let n = 0; for (const d of drops) n += d.pts.length / 2; return n; };
+  function simplify(d, tol) {
+    const p = d.pts, res = [p[0], p[1]];
+    for (let i = 2; i < p.length; i += 2) {
+      const lx = res[res.length - 2], ly = res[res.length - 1], x = p[i], y = p[i + 1];
+      if (Math.abs(x - lx) + Math.abs(y - ly) > (offscreen(x, y) ? tol * 10 : tol)) res.push(x, y);
+    }
+    if (res.length >= 6) d.pts = res;
+  }
+
   function trim() {
-    let n = 0;
-    for (const d of drops) n += d.pts.length / 2;
+    let n = count(), tol = MINE;
+    while (n > BUDGET && tol < 5) { tol *= 1.7; for (const d of drops) simplify(d, tol); n = count(); }
     while (n > BUDGET && drops.length > 4) n -= drops.shift().pts.length / 2;
   }
 
@@ -209,11 +246,8 @@ export function create(api) {
     const dx = p.x - stroke.x, dy = p.y - stroke.y, l = Math.hypot(dx, dy);
     if (l < 3) return;
     stroke.moved += l;
-    if (stroke.moved > 8) {
-      pushStroke(stroke.x, stroke.y, p.x, p.y, l * 0.95, clamp(Math.min(W, H) * 0.055, 20, 50));
-      dirty = true;
-      if (Math.random() < 0.2) audio.noise({ freq: 1200 + Math.random() * 600, q: 1, dur: 0.25, vel: 0.02, type: 'bandpass' });
-    }
+    // on accumule le chemin du doigt ; l'encre est poussée au plus une fois par image (voir update)
+    if (stroke.moved > 8) { if (!pend) pend = { x0: stroke.x, y0: stroke.y }; pend.x1 = p.x; pend.y1 = p.y; }
     stroke.x = p.x; stroke.y = p.y;
   }
   function up() {
@@ -247,7 +281,9 @@ export function create(api) {
     for (const s of saved.d) {
       if (!Array.isArray(s.p) || s.p.length < 6) continue;
       const pts = s.p.map((v, i) => (i % 2 ? v * H : v * W));
-      drops.push({ ink: s.i, c: s.i < 0 ? WATER.slice() : inkColor(clamp(s.i | 0, 0, INKS.length - 1)), pts });
+      const d = { ink: s.i, c: s.i < 0 ? WATER.slice() : inkColor(clamp(s.i | 0, 0, INKS.length - 1)), pts };
+      bound(d);
+      drops.push(d);
     }
     total = saved.n | 0;
   } else {
@@ -270,9 +306,17 @@ export function create(api) {
     api.memory?.set('encre', { n: total, d: out });
   }
 
-  function render() {
-    if (!layer || layer.width !== engine.canvas.width || layer.height !== engine.canvas.height) layer = makeLayer(engine, true);
-    const g = layer.getContext('2d');
+  function render(half) {
+    let g;
+    if (half) {
+      const dpr = (engine.dpr || 1) * 0.5, w = Math.max(1, Math.round(W * dpr)), h = Math.max(1, Math.round(H * dpr));
+      if (!low || low.width !== w || low.height !== h) low = makeCanvas(w, h);
+      g = low.getContext('2d', { alpha: false });
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      if (!layer || layer.width !== engine.canvas.width || layer.height !== engine.canvas.height) layer = makeLayer(engine, true);
+      g = layer.getContext('2d');
+    }
     const bg = g.createRadialGradient(W * 0.5, H * 0.42, Math.min(W, H) * 0.1, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
     bg.addColorStop(0, '#0b1020'); bg.addColorStop(1, '#04060d');
     g.fillStyle = bg;
@@ -291,12 +335,28 @@ export function create(api) {
 
   let lastLabel = '';
   function update(dt, t) {
+    carp.update(dt, t, { W, H, ripple: (x, y) => { if (ripples.length < 12) ripples.push({ x, y, r: 3, t: 0 }); } });
+    if (pend) {
+      // un doigt rapide entraîne moins d'encre qu'un doigt lent : le pas est borné, la courbe reste sage
+      const sg = clamp(Math.min(W, H) * 0.055, 20, 50), l = Math.hypot(pend.x1 - pend.x0, pend.y1 - pend.y0);
+      if (l > 0.5) {
+        pushStroke(pend.x0, pend.y0, pend.x1, pend.y1, Math.min(l * 0.95, sg * 0.75), sg);
+        trim();
+        dirty = true;
+        active = 0.18;
+        if (Math.random() < 0.12) audio.noise({ freq: 1200 + Math.random() * 600, q: 1, dur: 0.25, vel: 0.016, type: 'bandpass' });
+      }
+      pend = null;
+    }
     if (holdDrop && api.input.down) {
       const R = Math.min(holdDrop.R + dt * 44, Math.min(W, H) * 0.32);
       pushDrop(holdDrop.x, holdDrop.y, R * R - holdDrop.R * holdDrop.R, holdDrop.d);
       holdDrop.R = R;
       holdDrop.d.pts = circle(holdDrop.x, holdDrop.y, R);
+      holdDrop.d.bb = [holdDrop.x - R, holdDrop.y - R, holdDrop.x + R, holdDrop.y + R];
+      if (engine.frame % 6 === 0) trim();
       dirty = true;
+      active = 0.18;
     }
     for (let i = ripples.length - 1; i >= 0; i--) { ripples[i].t += dt; if (ripples[i].t > 1.8) ripples.splice(i, 1); }
     for (const s of specks) {
@@ -319,8 +379,15 @@ export function create(api) {
   }
 
   function draw(ctx, t) {
-    if (dirty) render();
-    blit(ctx, layer);
+    active = Math.max(0, active - 1 / 60);
+    if (active > 0) {
+      if (dirty || !lowShown) { render(true); lowShown = true; }
+      ctx.drawImage(low, 0, 0, W, H);
+    } else {
+      if (dirty || lowShown || !layer) { render(false); lowShown = false; }
+      blit(ctx, layer);
+    }
+    carp.draw(ctx, t, { alpha: 0.4 });
     // le reflet de la lune, qui glisse lentement sur l'eau, et le bord des gouttes qui frémit encore
     ctx.globalCompositeOperation = 'lighter';
     const mx = W * (0.5 + 0.3 * Math.sin(t * 0.03)), my = H * (0.36 + 0.08 * Math.cos(t * 0.021));

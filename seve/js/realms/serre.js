@@ -1,5 +1,6 @@
 // Sève — La Serre aux Lianes : des lianes qui cherchent ta lumière, et quatre saisons qui passent sur elles.
 import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, hexToRgb, rgba, mixRgb, hslToRgb, makeCanvas, makeNoise, easeOutBack, makeLayer, blit } from '../engine.js';
+import { escargot } from '../etres.js';
 
 export const mood = {
   root: 174.61, scale: 'lydian', wave: 'triangle', chord: [0, 7, 11, 16], pad: 0.042, cutoff: 1100, lfo: 0.04,
@@ -40,6 +41,8 @@ export function create(api) {
   const q = engine.quality;
   const LIMIT = Math.round(5200 * q);
   let W = api.W, H = api.H, groundY = 0;
+  const snail = escargot(); // un escargot passe parfois, sa spirale sur le dos
+  const snailEnv = () => ({ W, H, sc: clamp(Math.min(W, H) / 800, 0.6, 1.3), groundAt: x => groundY + noise.n2(x * 0.01, 3) * 5, body: 'rgba(160,142,116,0.97)', eye: 'rgba(28,22,18,0.95)', shell: ['#d4a86a', '#6b4320', 'rgba(64,38,16,0.8)'] });
   let frame = null;
   let clock = 3; // secondes depuis le début de l'année
   let lastSeason = -1, sawWinter = false;
@@ -199,6 +202,7 @@ export function create(api) {
   let label = '';
   function update(dt, t) {
     clock += dt;
+    snail.update(dt, t, snailEnv());
     const se = seasonAt(clock);
     if (se.i !== lastSeason) onSeason(se, lastSeason);
     const lab = se.s.name + (maxGen > 1 ? ` · génération ${maxGen}` : '');
@@ -680,6 +684,7 @@ export function create(api) {
     for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, groundY + noise.n2(x * 0.01, 3) * 5);
     ctx.lineTo(W, H);
     ctx.fill();
+    snail.draw(ctx, t, snailEnv());
 
     for (const c of croziers) drawCrozier(ctx, c, t, se);
     for (const v of vines) drawVine(ctx, v, t, stemC);
@@ -729,6 +734,8 @@ export function create(api) {
 
   // ——— Gestes
   function tap(p) {
+    // l'escargot qu'on touche rentre ses cornes
+    if (snail.poke(p.x, p.y, snailEnv())) { audio.noise({ freq: 900, q: 1, dur: 0.08, vel: 0.03, type: 'bandpass' }); return; }
     for (const c of croziers) {
       if (c.found) continue;
       const { pts, unroll } = crozierShape(c);

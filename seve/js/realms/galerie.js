@@ -23,13 +23,13 @@ const ROOMS = [
   { id: 'kandinsky', short: 'Kandinsky', artist: 'Vassily Kandinsky', life: '1866–1944', title: 'Plusieurs cercles', year: '1926', ici: "dans le pavillon d'un gramophone",
     note: 'Kandinsky disait entendre les couleurs. Touche un cercle : il chante. Touche le pavillon : ils chantent tous.', wall: [42, 34, 52], deg: 1 },
   { id: 'hokusai', short: 'Hokusai', artist: 'Katsushika Hokusai', life: '1760–1849', title: 'La Grande Vague de Kanagawa', year: 'vers 1831', ici: 'sur un éventail',
-    note: "Le mont Fuji, minuscule, attend au creux de la vague. Touche l'éventail : il se ferme, la mer reprend son souffle.", wall: [52, 42, 32], deg: 5 },
+    note: "Le mont Fuji, minuscule, attend au creux de la vague. Touche l'éventail : il se ferme, et la mer déborde. Balance-le, pour voir.", wall: [52, 42, 32], deg: 5 },
   { id: 'klint', short: 'af Klint', artist: 'Hilma af Klint', life: '1862–1944', title: 'Les Dix Plus Grands', year: '1907', ici: 'derrière une porte, par le trou de la serrure',
     note: "Elle voulait qu'on attende vingt ans après sa mort pour montrer ces toiles. Alors on regarde en cachette. Approche-toi, touche la serrure.", wall: [44, 36, 48], deg: 3 },
   { id: 'delaunay', short: 'Delaunay', artist: 'Robert Delaunay', life: '1885–1941', title: 'Le Premier Disque', year: '1912–1913', ici: 'dans la Roue de bicyclette de Marcel Duchamp',
     note: 'Deux couleurs voisines se disputent, et leur dispute fait la lumière : le contraste simultané. Fais tourner la roue.', wall: [48, 43, 38], deg: 6 },
   { id: 'matisse', short: 'Matisse', artist: 'Henri Matisse', life: '1869–1954', title: 'Polynésie, la mer', year: '1946', ici: 'sur un cerf-volant',
-    note: 'Trop malade pour peindre, Matisse découpait du papier gouaché. Ses oiseaux et ses algues volent mieux en cerf-volant. Souffle dessus.', wall: [30, 44, 54], deg: 7 },
+    note: 'Trop malade pour peindre, Matisse découpait du papier gouaché. Ses oiseaux et ses algues volent mieux en cerf-volant. Souffle dessus : ils s’échappent.', wall: [30, 44, 54], deg: 7 },
   { id: 'op', short: 'Op art', artist: "L'art optique", life: 'années 1960', title: 'À la manière de…', year: '', ici: "dans l'iris d'un œil",
     note: "Rien ne bouge, et pourtant tout tremble : c'est l'œil qui fabrique le mouvement. Ici, il se regarde regarder. Touche-le.", wall: [36, 36, 42], deg: 9 },
   { id: 'toi', short: 'Toi', artist: 'Toi & Umbra', life: 'ici, maintenant', title: 'Sans titre', year: '', ici: 'dans un cadre, pour une fois',
@@ -119,6 +119,10 @@ export function create(api) {
     const S = Math.min(W * 0.42, floorY * 0.64);
     return { i, ox, P, floorY, S, cx: ox + W * 0.43, cy: floorY * 0.53 };
   }
+
+  // Ce qui déborde des œuvres vit dans l'espace de la salle : x depuis son bord gauche (la salle peut glisser),
+  // h au-dessus du parquet, z sa profondeur (0 au pied du mur, 1 au bord de l'écran).
+  const floorAt = (L, z) => L.floorY + 4 + z * (H - L.floorY - 4) * 0.8;
 
   // Le cartel : petite carte crème, pré-rendue à la bonne résolution
   function cartel(i, L) {
@@ -276,6 +280,8 @@ export function create(api) {
     let r = rng(1930), tree = null, rects = [], lines = [];
     const cars = [], drops = [];
     const b = { x: 0, y: 0, vx: 0, vy: 0, pop: -1, wob: 0 };
+    const fug = []; // les fugueurs : sortis de la bulle dans une bullette, puis au pas de boogie-woogie sur la plinthe
+    let fugT = 5;
     const PAL = ['#f1eee4', '#d42a2a', '#1d4f9e', '#f2c41c', '#161616', '#e3e0d6'];
     function build(x0, y0, x1, y1, d) {
       const w = x1 - x0, h = y1 - y0;
@@ -349,11 +355,51 @@ export function create(api) {
           if (c.u > 1 || c.u < 0) { c.li = Math.floor(Math.random() * 40); c.u = c.v > 0 ? 0 : 1; }
         }
         for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; d.age += dt; d.vy += 700 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.age > 1.1) drops.splice(i, 1); }
+        fugT -= dt;
+        if (fugT < 0 && b.pop < 0 && fug.length < 3) {
+          fugT = 7 + Math.random() * 8;
+          const a = Math.PI * (0.2 + Math.random() * 0.6), R = g.R * 0.98;
+          fug.push({ x: g.x + Math.cos(a) * R - L.ox, y: g.y + Math.sin(a) * R, vx: Math.cos(a) * 30, vy: 10, col: 1 + ((Math.random() * 3) | 0), run: 0, dir: 0, s: Math.max(5, g.R * 0.06), ph: Math.random() * TAU });
+          audio.note(9 + ((Math.random() * 3) | 0), { type: 'glass', vel: 0.035, dur: 0.9, oct: 1, send: 0.4 });
+        }
+        for (let i = fug.length - 1; i >= 0; i--) {
+          const f = fug[i], base = L.floorY - 7 - f.s / 2;
+          if (!f.run) {
+            // dans sa bullette, il descend en se balançant
+            f.vy += (34 - f.vy) * dt; f.vx += (Math.sin(t * 1.3 + f.ph) * 26 - f.vx) * dt;
+            f.x += f.vx * dt; f.y += f.vy * dt;
+            if (f.y >= base) {
+              f.y = base; f.run = 1; f.dir = f.x < L.cx - L.ox ? -1 : 1;
+              for (let k = 0; k < 8; k++) { const a = Math.random() * TAU; drops.push({ x: f.x + L.ox, y: f.y, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80 - 60, s: 0.8 + Math.random(), h: Math.random() * 360, age: 0.4 }); }
+              audio.noise({ freq: 3000, q: 0.8, dur: 0.04, vel: 0.05, type: 'bandpass', send: 0.2 });
+            }
+          } else {
+            // puis il file au pas de boogie-woogie : un bond, une pause
+            f.run += dt;
+            if ((f.run * 6.5) % 1 < 0.55) f.x += f.dir * 230 * dt;
+            if (f.x < -30 || f.x > W + 30) fug.splice(i, 1);
+          }
+        }
       },
       draw(ctx, L, t) {
         const g = geo(L);
         // les gouttelettes de la bulle crevée
         for (const d of drops) { ctx.fillStyle = `hsla(${d.h},80%,80%,${0.7 * (1 - d.age / 1.1)})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, TAU); ctx.fill(); }
+        // les fugueurs, échappés de la bulle
+        for (const f of fug) {
+          const x = f.x + L.ox, y = f.y, hop = f.run ? Math.abs(Math.sin(f.run * 6.5 * Math.PI)) * f.s * 0.5 : 0;
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.fillRect(x - f.s / 2 + 2, L.floorY - 7 - 1.5, f.s, 2);
+          ctx.fillStyle = PAL[f.col];
+          ctx.fillRect(x - f.s / 2, y - f.s / 2 - hop, f.s, f.s);
+          if (!f.run) {
+            ctx.strokeStyle = `hsla(${(t * 90 + f.ph * 60) % 360},90%,75%,0.55)`;
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(x, y, f.s * 1.25, 0, TAU); ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.55)';
+            ctx.beginPath(); ctx.arc(x - f.s * 0.5, y - f.s * 0.55, f.s * 0.18, 0, TAU); ctx.fill();
+          }
+        }
         let grow = 1;
         if (b.pop >= 0) { if (b.pop < 0.3) return; grow = easeOutBack(clamp((b.pop - 0.3) / 1, 0, 1)); }
         BX = g.x; BY = g.y; BR = g.R * grow;
@@ -532,11 +578,13 @@ export function create(api) {
       pctx.drawImage(lo, 0, 0, PS, PS);
       paint(1 / 30, 0, 60);
     }
+    const motes = []; // les étoiles qui montent avec la vapeur
+    let moteT = 1.2;
     const geo = L => ({ x: L.cx, y: L.cy, Rs: L.S * 0.5, Ro: L.S * 0.37, Rc: L.S * 0.315 });
     return {
       ensure,
       hit(x, y, L) { const g = geo(L); return Math.hypot(x - g.x, y - g.y) < g.Ro; },
-      update(dt, t) {
+      update(dt, t, L) {
         ensure();
         stirW += stirImp; stirImp = 0;
         stirW *= Math.exp(-dt * 0.9);
@@ -544,6 +592,24 @@ export function create(api) {
         if (stirring && Math.abs(stirW) > 1.5) { clinkAcc += Math.abs(stirW) * dt; if (clinkAcc > 5) { clinkAcc = 0; audio.note(11 + Math.floor(Math.random() * 3), { type: 'glass', vel: 0.045, dur: 1, pan: 0.2 }); } }
         paint(dt, t);
         for (let i = ripples.length - 1; i >= 0; i--) { ripples[i].age += dt; if (ripples[i].age > 1.6) ripples.splice(i, 1); }
+        // une étoile du tableau se détache et monte avec la vapeur ; quand on remue, il en part davantage
+        moteT -= dt * (1 + Math.min(4, Math.abs(stirW) * 0.8));
+        if (moteT < 0 && motes.length < 12) {
+          moteT = 1.3 + Math.random() * 1.7;
+          const g = geo(L), D = g.Rc * 2.12, [sx, sy, sr] = STARS[(Math.random() * STARS.length) | 0], c = Math.cos(rot), sn = Math.sin(rot);
+          let px = (sx - 0.5) * D * c - (sy - 0.5) * D * sn, py = (sx - 0.5) * D * sn + (sy - 0.5) * D * c;
+          const d = Math.hypot(px, py);
+          if (d > g.Rc * 0.85) { px *= (g.Rc * 0.85) / d; py *= (g.Rc * 0.85) / d; }
+          motes.push({ x: g.x + px - L.ox, y: g.y + py, vx: 0, vy: -12 - Math.random() * 10, r: sr * D * 0.55, age: 0, life: 5 + Math.random() * 3, ph: Math.random() * TAU });
+        }
+        for (let i = motes.length - 1; i >= 0; i--) {
+          const m = motes[i];
+          m.age += dt;
+          m.vy -= 5 * dt;
+          m.vx += (noise.n2(m.ph, t * 0.4) * 24 - m.vx) * dt;
+          m.x += m.vx * dt; m.y += m.vy * dt;
+          if (m.age > m.life) motes.splice(i, 1);
+        }
       },
       draw(ctx, L, t) {
         ensure();
@@ -641,17 +707,39 @@ export function create(api) {
           ctx.fillStyle = 'rgba(225,228,234,0.9)';
           ctx.beginPath(); ctx.ellipse(input.x, input.y, 7, 4, 0.6, 0, TAU); ctx.fill();
         }
-        // la vapeur
+        // la vapeur : des volutes à la manière de son ciel, qui s'enroulent plus fort quand on remue
         ctx.lineCap = 'round';
-        for (let k = 0; k < 3; k++) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-          ctx.lineWidth = Rc * 0.18;
-          ctx.beginPath();
-          for (let i = 0; i <= 12; i++) {
-            const s = i / 12, px = x + (k - 1) * Rc * 0.45 + noise.n2(t * 0.25 + k * 7, s * 2 - t * 0.5) * Rc * 0.5 * s, py = y - s * Rc * 1.5;
-            if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        const curl = 1 + Math.min(2.5, Math.abs(stirW) * 0.5);
+        for (let k = 0; k < 4; k++) {
+          const x0 = x + (k - 1.5) * Rc * 0.3, dir = k % 2 ? 1 : -1;
+          for (let pass = 0; pass < 2; pass++) {
+            ctx.strokeStyle = pass ? 'rgba(196,216,252,0.1)' : 'rgba(255,255,255,0.06)';
+            ctx.lineWidth = Rc * (pass ? 0.055 : 0.17);
+            ctx.beginPath();
+            for (let i = 0; i <= 18; i++) {
+              const s = i / 18, a = dir * (s * (3 + k * 0.6) * curl + t * (0.7 + k * 0.15));
+              const px = x0 + noise.n2(t * 0.22 + k * 7, s * 2 - t * 0.45) * Rc * 0.42 * s + Math.cos(a) * Rc * 0.12 * s * s * curl;
+              const py = y - s * Rc * 1.7 + Math.sin(a) * Rc * 0.08 * s * s * curl;
+              if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+            }
+            ctx.stroke();
           }
-          ctx.stroke();
+        }
+        // les étoiles échappées montent, scintillent, s'éteignent
+        if (motes.length) {
+          const sp = glow([255, 226, 120], 32);
+          ctx.globalCompositeOperation = 'lighter';
+          for (const m of motes) { const a = Math.min(1, m.age / 0.8) * clamp((m.life - m.age) / 1.5, 0, 1); drawGlow(ctx, sp, m.x + L.ox, m.y, m.r * 4, 0.5 * a * (0.8 + 0.2 * Math.sin(m.age * 7 + m.ph))); }
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = 1.3;
+          for (const m of motes) {
+            const a = Math.min(1, m.age / 0.8) * clamp((m.life - m.age) / 1.5, 0, 1), mx = m.x + L.ox;
+            ctx.fillStyle = `rgba(255,236,150,${0.95 * a})`;
+            ctx.beginPath(); ctx.arc(mx, m.y, m.r * 0.65, 0, TAU); ctx.fill();
+            ctx.strokeStyle = `rgba(255,240,170,${0.55 * a})`;
+            for (let j = 1; j <= 2; j++) { const aa = m.age * (1.2 + j * 0.4) + m.ph; ctx.beginPath(); ctx.arc(mx, m.y, m.r * (0.8 + j * 0.5), aa, aa + 4); ctx.stroke(); }
+          }
         }
         ctx.lineCap = 'butt';
       },
@@ -679,6 +767,13 @@ export function create(api) {
     let dc = null, dots = 0;
     const r = rng(1886);
     const lens = { x: 0, y: 0, init: false, path: 0, lx: 0, ly: 0, held: false };
+    const fallen = []; // les points tombés du tableau, en vol puis couchés sur le parquet
+    let fallT = 4;
+    const dropDot = (L, x, y, c, big) => {
+      if (fallen.length >= 70) fallen.splice(fallen.findIndex(d => d.rest), 1);
+      const z = 0.02 + Math.random() * 0.2;
+      fallen.push({ x: x - L.ox, h: floorAt(L, z) - y, z, vx: (Math.random() - 0.5) * 70, vh: 30 + Math.random() * 90, c, s: big ? 3.2 + Math.random() * 1.6 : 2.2 + Math.random() * 1.4, rest: false, age: 0, bounce: 0 });
+    };
     const P = {
       foliage: [[[40, 72, 46], [56, 92, 52], [34, 62, 56]], [[64, 82, 142], [190, 112, 52]]],
       sky: [[[202, 212, 222], [222, 226, 214]], [[242, 222, 172]]],
@@ -777,12 +872,39 @@ export function create(api) {
             const c = Math.random() < 0.3 ? pick(Math.random, acc) : pick(Math.random, base), h = hueOf(c);
             const deg = h < 0 ? 0 : Math.floor((h / 360) * 10);
             audio.note(deg, { type: 'drop', vel: 0.04, dur: 0.5, pan: clamp(u * 2 - 1, -1, 1), oct: 1, send: 0.3 });
+            // grossi trop fort, un point se décolle de la toile
+            if (Math.random() < 0.3) dropDot(L, lens.x + (Math.random() - 0.5) * g.RL, lens.y + (Math.random() - 0.5) * g.RL, c, true);
           }
         }
+        // sans personne, la loupe qui se promène en décroche un de temps en temps
+        fallT -= dt;
+        if (fallT < 0) {
+          fallT = 3 + Math.random() * 4;
+          const u = (lens.x - g.tx) / g.tw, v = (lens.y - g.ty) / g.th;
+          if (u > 0 && u < 1 && v > 0 && v < 1) { const [base, acc] = P[region(u, v)]; dropDot(L, lens.x, lens.y, Math.random() < 0.3 ? pick(Math.random, acc) : pick(Math.random, base), false); }
+        }
+        for (const d of fallen) {
+          d.age += dt;
+          if (d.rest) continue;
+          d.vh -= 700 * dt; d.x += d.vx * dt; d.h += d.vh * dt;
+          if (d.h <= 0) {
+            d.h = 0;
+            if (d.bounce < 1 && d.vh < -90) { d.vh *= -0.32; d.vx *= 0.6; d.bounce++; } else { d.rest = true; d.age = 0; }
+          }
+        }
+        for (let i = fallen.length - 1; i >= 0; i--) if (fallen[i].rest && fallen[i].age > 48) fallen.splice(i, 1);
       },
       draw(ctx, L) {
         ensure();
         const g = geo(L);
+        // les points tombés, couchés sur le parquet (un peu aplatis : on les voit de biais)
+        for (const d of fallen) {
+          if (!d.rest) continue;
+          ctx.globalAlpha = clamp((48 - d.age) / 8, 0, 1);
+          ctx.fillStyle = rgb(d.c);
+          ctx.beginPath(); ctx.ellipse(d.x + L.ox, floorAt(L, d.z), d.s, d.s * (0.3 + 0.2 * d.z), 0, 0, TAU); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
         ctx.fillStyle = 'rgba(0,0,0,0.4)';
         ctx.fillRect(g.tx + 5, g.ty + 7, g.tw, g.th);
         ctx.imageSmoothingEnabled = true;
@@ -791,6 +913,12 @@ export function create(api) {
         // l'ombre de la loupe sur le mur
         ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.beginPath(); ctx.arc(x + RL * 0.25, y + RL * 0.35, RL * 1.05, 0, TAU); ctx.fill();
+        // au cœur de son ombre, la lumière du projecteur rassemblée en un point brûlant
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlow(ctx, glow([255, 236, 190], 32), x + RL * 0.25, y + RL * 0.35, RL * 0.5, 0.35);
+        drawGlow(ctx, glow([255, 250, 230], 32), x + RL * 0.25, y + RL * 0.35, RL * 0.16, 0.8);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
         // le manche
         const ha = Math.PI / 4, hx = Math.cos(ha), hy = Math.sin(ha);
         ctx.lineCap = 'round';
@@ -827,6 +955,12 @@ export function create(api) {
         ctx.strokeStyle = rg;
         ctx.lineWidth = RL * 0.13;
         ctx.beginPath(); ctx.arc(x, y, RL * 1.04, 0, TAU); ctx.stroke();
+        // ceux qui tombent encore
+        for (const d of fallen) {
+          if (d.rest) continue;
+          ctx.fillStyle = rgb(d.c);
+          ctx.beginPath(); ctx.arc(d.x + L.ox, floorAt(L, d.z) - d.h, d.s, 0, TAU); ctx.fill();
+        }
       },
       down(p, L) {
         const g = geo(L);
@@ -847,6 +981,7 @@ export function create(api) {
       circles.push({ r0: r.range(0.08, 0.72 - R), a0: r() * TAU, R, col: COLS[k % COLS.length], w: r.range(0.03, 0.09) * r.sign(), ph: r() * TAU, pulse: 0 });
     }
     let rec = 0, auto = 2, waves = [];
+    const floats = []; // les échos des cercles, qui sortent du pavillon et montent
     const degOf = c => { if (c.big) return -3; const h = hueOf(c.col); return h < 0 ? 4 : h < 30 ? 6 : h < 70 ? 10 : h < 170 ? 5 : h < 250 ? 1 : 3; };
     const geo = L => ({ bx: L.cx, by: L.cy - L.S * 0.12, RB: L.S * 0.4, boxY: L.cy + L.S * 0.28 });
     const pos = (c, g, t) => { const a = c.a0 + t * c.w, rr = c.r0 * g.RB + Math.sin(t * 0.7 + c.ph) * g.RB * 0.02; return [g.bx + Math.cos(a) * rr, g.by + Math.sin(a) * rr]; };
@@ -855,15 +990,30 @@ export function create(api) {
       const d = degOf(c);
       audio.note(d, { type: c.R < 0.06 ? 'glass' : 'bell', vel: c.big ? 0.12 : 0.08, dur: c.big ? 3.5 : 2, oct: c.big ? -1 : 0, at, send: 0.5 });
       waves.push({ age: -at });
+      if (!c.big && floats.length < 26) floats.push({ c, wait: at, born: false });
     }
     return {
       hit(x, y, L) { const g = geo(L); return Math.hypot(x - g.bx, y - g.by) < g.RB * 1.05 || (Math.abs(x - g.bx) < L.S * 0.34 && y > g.boxY - 10 && y < g.boxY + L.S * 0.2); },
-      update(dt, t) {
+      update(dt, t, L) {
         rec += dt * 3.5;
         for (const c of circles) c.pulse = Math.max(0, c.pulse - dt * 1.4);
         auto -= dt;
         if (auto < 0) { auto = 1.8 + Math.random() * 2.4; sing(circles[1 + Math.floor(Math.random() * (circles.length - 1))]); }
         for (let i = waves.length - 1; i >= 0; i--) { waves[i].age += dt; if (waves[i].age > 2) waves.splice(i, 1); }
+        for (let i = floats.length - 1; i >= 0; i--) {
+          const f = floats[i];
+          if (!f.born) {
+            f.wait -= dt;
+            if (f.wait > 0) continue;
+            const g = geo(L), [x, y] = pos(f.c, g, t), dx = x - g.bx, dy = y - g.by, d = Math.hypot(dx, dy) || 1;
+            Object.assign(f, { born: true, x: x - L.ox, y, vx: (dx / d) * 95 + (Math.random() - 0.5) * 30, vy: (dy / d) * 70 - 40, R: f.c.R * g.RB, age: 0, life: 5 + Math.random() * 2 });
+            continue;
+          }
+          f.age += dt;
+          f.vy = f.vy * (1 - dt * 0.6) - 9 * dt; f.vx *= 1 - dt * 0.6;
+          f.x += (f.vx + Math.sin(f.age * 1.7 + f.R) * 7) * dt; f.y += f.vy * dt;
+          if (f.age > f.life) floats.splice(i, 1);
+        }
       },
       draw(ctx, L, t) {
         const g = geo(L), { bx, by, RB, boxY } = g, S = L.S;
@@ -952,6 +1102,22 @@ export function create(api) {
         ctx.lineCap = 'round';
         ctx.beginPath(); ctx.arc(bx, by, RB * 1.0, -2.7, -1.9); ctx.stroke();
         ctx.lineCap = 'butt';
+        // les échos : des cercles de couleur, libres, qui montent vers le plafond en grandissant
+        ctx.globalCompositeOperation = 'screen';
+        for (const f of floats) {
+          if (!f.born) continue;
+          const a = Math.min(1, f.age / 0.5) * clamp((f.life - f.age) / 1.6, 0, 1), R = f.R * (0.75 + f.age * 0.12), x = f.x + L.ox;
+          drawGlow(ctx, glow(f.c.col, 48, 0.35), x, f.y, R * 1.7, 0.3 * a);
+          ctx.globalAlpha = 0.7 * a;
+          ctx.fillStyle = rgb(f.c.col);
+          ctx.beginPath(); ctx.arc(x, f.y, R, 0, TAU); ctx.fill();
+          ctx.globalAlpha = 0.5 * a;
+          ctx.strokeStyle = rgb(f.c.col);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, f.y, R * (1.3 + 0.1 * Math.sin(f.age * 3)), 0, TAU); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
       },
       tap(x, y, L) {
         const g = geo(L), t = engine.t;
@@ -975,9 +1141,13 @@ export function create(api) {
     const spray = Array.from({ length: 46 }, () => ({ x: r.range(0.2, 0.5), y: r.range(0.02, 0.4), s: r.range(1, 2.6), v: r.range(0.01, 0.04) }));
     const claws = Array.from({ length: 15 }, (_, k) => ({ k: k / 14, ph: r() * TAU }));
     let open = 1, anim = -1, tassel = { a: 0, v: 0 };
+    // l'éventail se balance autour de son rivet ; la mer peinte, elle, a de l'inertie, et elle déborde
+    let rot = 0, rv = 0, held = null, slosh = 0, sv = 0, track = null, idle = 2.5, drip = 0, plinkT = 0, sea = 1;
+    const drops = [], puddles = [], ripples = [];
+    const MAXD = q < 0.85 ? 150 : 240;
     const B = (x, y) => [x * HW, y * HH];
     function wavePath(t) {
-      const c = 0.012 * Math.sin(t * 0.5), lift = 1 + 0.03 * Math.sin(t * 0.4);
+      const c = 0.012 * Math.sin(t * 0.5) + slosh * 0.045, lift = (1 + 0.03 * Math.sin(t * 0.4) + Math.min(0.05, Math.abs(slosh) * 0.06)) * (0.62 + 0.38 * sea);
       const Y = y => 1 - (1 - y) * lift;
       h.beginPath();
       h.moveTo(...B(0, 1));
@@ -1073,25 +1243,131 @@ export function create(api) {
     const geo = L => {
       const A = (150 * Math.PI) / 180 * open + 0.05 * Math.sin(engine.t * 0.7) * open;
       const R1 = Math.min(L.S * 0.66, (W * 0.47) / Math.sin(Math.min(Math.PI / 2, (150 * Math.PI) / 360)));
-      return { px: L.cx, py: L.cy + R1 * 0.5, R1, R0: R1 * 0.38, A };
+      return { px: L.cx, py: L.cy + R1 * 0.5, R1, R0: R1 * 0.38, A, base: -Math.PI / 2 - A / 2 + rot };
     };
+    // une goutte quitte l'estampe : u est sa place dans l'image (0 à gauche, 1 à droite), v sa profondeur (0 au bord du papier).
+    // Elle vit dans l'espace de la salle : x depuis le bord de la salle, h au-dessus du parquet, z vers nous.
+    function emit(g, L, u, v, foam, sp, up = 0, side = 0) {
+      if (drops.length >= MAXD) return;
+      sea = Math.max(0.62, sea - (foam ? 0.0006 : 0.0014));
+      const a = g.base + u * g.A, rr = g.R1 - v * (g.R1 - g.R0);
+      const x = g.px + Math.cos(a) * rr, y = g.py + Math.sin(a) * rr, z = 0.01 + Math.random() * 0.06;
+      const s = sp * (0.55 + Math.random() * 0.75);
+      drops.push({
+        x: x - L.ox, h: floorAt(L, z) - y, z,
+        vx: -Math.sin(a) * rv * rr + Math.cos(a) * s + side + (Math.random() - 0.5) * 50,
+        vh: -(Math.cos(a) * rv * rr + Math.sin(a) * s) + up + (Math.random() - 0.5) * 40,
+        vz: Math.random() * Math.random() * 0.5,
+        foam, s: foam ? 1.6 + Math.random() * 2.8 : 1.1 + Math.random() * 2.4, age: 0, small: false,
+      });
+    }
+    const crestU = () => (Math.random() < 0.75 ? 0.18 + Math.random() * 0.31 : 0.02 + Math.random() * 0.6);
+    function land(d, L) {
+      if (ripples.length < 40) ripples.push({ x: d.x, z: d.z, age: 0, s: d.s });
+      if (!d.small && !d.foam && d.s > 1.8 && drops.length < MAXD - 4 && Math.random() < 0.6) {
+        for (let k = 0; k < 3; k++) drops.push({ x: d.x, h: 0.5, z: d.z, vx: (Math.random() - 0.5) * 120, vh: 50 + Math.random() * 100, vz: 0, foam: false, s: 0.9, age: 0, small: true });
+      }
+      // la flaque : une goutte de plus, ou une nouvelle flaque
+      const m = d.small ? 0.8 : d.foam ? 2.5 : d.s * d.s * 6;
+      let best = null, bd = 1e9;
+      for (const p of puddles) { const dd = Math.hypot(p.x - d.x, (p.z - d.z) * 260); if (dd < p.r * 1.5 + 20 && dd < bd) { bd = dd; best = p; } }
+      if (!best && puddles.length >= 9) for (const p of puddles) { const dd = Math.hypot(p.x - d.x, (p.z - d.z) * 260); if (dd < bd) { bd = dd; best = p; } }
+      if (best) { best.r = Math.min(L.S * 0.32, Math.sqrt(best.r * best.r + m)); best.x += (d.x - best.x) * 0.02; best.age = Math.min(best.age, 1); }
+      else puddles.push({ x: d.x, z: d.z, r: Math.sqrt(m) + 1.5, age: 0, sd: Math.random() * TAU });
+      // et parfois, sa petite note
+      if (!d.small && !d.foam && engine.t - plinkT > 0.12 && Math.random() < 0.4) {
+        plinkT = engine.t;
+        audio.note([0, 2, 4, 7, 9][(Math.random() * 5) | 0], { type: 'drop', vel: 0.018 + Math.random() * 0.016, dur: 0.35, oct: 2, send: 0.4, pan: clamp((d.x / W) * 2 - 1, -0.8, 0.8) });
+      }
+    }
     return {
-      hit(x, y, L) { const g = geo(L), dx = x - g.px, dy = y - g.py, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); return d < g.R1 * 1.02 && Math.abs(angleDiff(a, -Math.PI / 2)) < g.A / 2 + 0.05; },
-      update(dt, t) {
+      hit(x, y, L) { const g = geo(L), dx = x - g.px, dy = y - g.py, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); return d < g.R1 * 1.02 && Math.abs(angleDiff(a, -Math.PI / 2 + rot)) < g.A / 2 + 0.05; },
+      update(dt, t, L) {
         for (const s of spray) { s.y += s.v * dt; s.x += s.v * dt * 0.4; if (s.y > 0.45) { s.y = r.range(0.0, 0.12); s.x = r.range(0.24, 0.48); } }
+        const was = open;
         if (anim >= 0) {
           anim += dt;
           const k = anim < 0.35 ? easeInOut(anim / 0.35) : 1 - easeOutBack(clamp((anim - 0.45) / 0.7, 0, 1));
           open = 1 - 0.9 * clamp(k, -0.2, 1);
           if (anim > 1.2) { anim = -1; open = 1; }
         }
-        tassel.v += (-tassel.a * 9 - tassel.v * 1.4 + (anim >= 0 ? Math.sin(anim * 9) * 12 : 0)) * dt;
+        // le balancement : au doigt, l'éventail suit ; lâché, il oscille et revient
+        const rv0 = rv;
+        if (held) rv += ((held.to - rot) * 110 - rv * 17) * dt;
+        else rv += (-rot * 24 - rv * 1.7) * dt;
+        rv = clamp(rv, -14, 14);
+        rot = clamp(rot + rv * dt, -0.95, 0.95);
+        const g = geo(L), al = (rv - rv0) / Math.max(dt, 1e-3);
+        // la salle qui glisse : la mer, en retard sur son cadre, part de l'autre côté
+        let ax = 0;
+        if (track && t - track.t < 0.1 && dt > 1e-3) { const v = (L.ox - track.x) / dt; ax = (v - track.v) / dt; track.v = v; } else track = { v: 0 };
+        track.x = L.ox; track.t = t;
+        sv += (-slosh * 34 - sv * 3.2 - clamp(ax, -9e4, 9e4) * 0.00006 - al * 0.012) * dt;
+        slosh = clamp(slosh + sv * dt, -1, 1);
+        tassel.v += (-tassel.a * 9 - tassel.v * 1.4 + (anim >= 0 ? Math.sin(anim * 9) * 12 : 0) - clamp(ax, -9e4, 9e4) * 0.00012) * dt;
         tassel.a += tassel.v * dt;
+        // ce qui déborde : quand on plie l'éventail, la mer est pressée hors du papier
+        if (anim >= 0.03 && anim < 0.38) {
+          const n = Math.min(9, Math.round((was - open) * 260 + Math.random()));
+          for (let i = 0; i < n; i++) emit(g, L, Math.random() * 0.64, Math.random() * 0.45, Math.random() < 0.3, 150 + Math.random() * 210, 140);
+          drip = 2.6;
+        }
+        // à la réouverture, la vague reprend son souffle et crache son écume
+        if (anim > 0.78 && anim < 0.98) for (let i = 0; i < 3; i++) emit(g, L, crestU(), Math.random() * 0.08, Math.random() < 0.6, 90 + Math.random() * 120, 60);
+        // agitée, elle se renverse par-dessus le bord
+        const sling = Math.abs(al) * g.R1 * 0.55 + rv * rv * g.R1;
+        if (sling > 2200) { const n = Math.min(5, ((sling - 2200) * 0.02 * dt + Math.random()) | 0); for (let i = 0; i < n; i++) emit(g, L, crestU(), Math.random() * 0.2, Math.random() < 0.25, 60 + Math.random() * 100, 30); }
+        if (Math.abs(ax) > 12000) {
+          const n = Math.min(7, ((Math.abs(ax) - 12000) / 6500 + Math.random()) | 0), side = clamp(-ax * 0.006, -380, 380);
+          for (let i = 0; i < n; i++) emit(g, L, side < 0 ? 0.08 + Math.random() * 0.3 : 0.3 + Math.random() * 0.32, Math.random() * 0.25, Math.random() < 0.3, 40 + Math.random() * 80, 90, side);
+        }
+        // ensuite, ça goutte encore un peu du bas des lames
+        if (drip > 0) { drip -= dt; if (Math.random() < dt * 7 * drip) emit(g, L, 0.05 + Math.random() * 0.6, 0.96 + Math.random() * 0.04, false, 8, -10); }
+        // au repos, quelques embruns s'échappent des griffes de la vague
+        idle -= dt;
+        if (idle < 0) { idle = 1.4 + Math.random() * 2.6; const n = 1 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) emit(g, L, 0.24 + Math.random() * 0.23, Math.random() * 0.04, true, 30 + Math.random() * 40, 25); }
+        for (let i = drops.length - 1; i >= 0; i--) {
+          const d = drops[i];
+          d.age += dt;
+          const drag = d.foam ? 2.4 : 0.3;
+          d.vx -= d.vx * drag * dt;
+          d.vh -= ((d.foam ? 230 : 820) + d.vh * drag) * dt;
+          d.x += (d.vx + (d.foam ? Math.sin(d.age * 6 + d.s * 7) * 22 : 0)) * dt;
+          d.h += d.vh * dt;
+          d.z = Math.min(1, d.z + d.vz * dt);
+          if (d.h <= 0) { land(d, L); drops.splice(i, 1); }
+          else if (d.age > (d.foam ? 3.2 : 6)) drops.splice(i, 1);
+        }
+        for (let i = ripples.length - 1; i >= 0; i--) if ((ripples[i].age += dt) > 1) ripples.splice(i, 1);
+        // le parquet boit la mer, lentement
+        for (let i = puddles.length - 1; i >= 0; i--) { const p = puddles[i]; p.age += dt; if (p.age > 5) p.r -= dt * (0.3 + p.r * 0.02); if (p.r < 1.2) puddles.splice(i, 1); }
+        sea = Math.min(1, sea + dt * 0.035); // la mer reprend son souffle
         paint(t);
       },
       draw(ctx, L) {
-        const { px, py, R1, R0, A } = geo(L);
-        const K = 18, dA = A / K, base = -Math.PI / 2 - A / 2;
+        // la mer sur le parquet : des flaques d'un bleu de Prusse, qui reflètent le projecteur
+        for (const p of puddles) {
+          const x = p.x + L.ox, y = floorAt(L, p.z), f = 0.17 + 0.16 * p.z, a = Math.min(1, p.r / 9);
+          ctx.fillStyle = `rgba(34,58,104,${0.72 * a})`;
+          ctx.beginPath();
+          ctx.ellipse(x, y, p.r, p.r * f, 0, 0, TAU);
+          ctx.ellipse(x + p.r * 0.5 * Math.cos(p.sd), y + p.r * f * 0.35 * Math.sin(p.sd), p.r * 0.62, p.r * f * 0.7, 0, 0, TAU);
+          ctx.ellipse(x - p.r * 0.45 * Math.sin(p.sd * 1.7), y - p.r * f * 0.2, p.r * 0.5, p.r * f * 0.6, 0, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(160,190,232,${0.32 * a})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.ellipse(x, y, p.r, p.r * f, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+          ctx.fillStyle = `rgba(214,228,248,${0.34 * a})`;
+          ctx.beginPath(); ctx.ellipse(x - p.r * 0.18, y - p.r * f * 0.28, p.r * 0.4, p.r * f * 0.2, 0, 0, TAU); ctx.fill();
+        }
+        ctx.lineWidth = 1;
+        for (const rp of ripples) {
+          const x = rp.x + L.ox, y = floorAt(L, rp.z), R = 2 + rp.age * (10 + rp.s * 9), f = 0.17 + 0.16 * rp.z;
+          ctx.strokeStyle = `rgba(215,228,248,${0.38 * (1 - rp.age)})`;
+          ctx.beginPath(); ctx.ellipse(x, y, R, R * f, 0, 0, TAU); ctx.stroke();
+        }
+        const { px, py, R1, R0, A, base } = geo(L);
+        const K = 18, dA = A / K;
         // l'ombre de l'éventail
         ctx.fillStyle = 'rgba(0,0,0,0.25)';
         ctx.beginPath(); ctx.moveTo(px + 10, py + 14); ctx.arc(px + 10, py + 14, R1, base, base + A); ctx.closePath(); ctx.fill();
@@ -1122,9 +1398,9 @@ export function create(api) {
           ctx.beginPath(); ctx.moveTo(px + Math.cos(a) * 6, py + Math.sin(a) * 6); ctx.lineTo(px + Math.cos(a) * to, py + Math.sin(a) * to); ctx.stroke();
         }
         ctx.lineCap = 'butt';
-        const rv = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 7);
-        rv.addColorStop(0, '#fff2c0'); rv.addColorStop(1, '#8a6a22');
-        ctx.fillStyle = rv;
+        const rvg = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 7);
+        rvg.addColorStop(0, '#fff2c0'); rvg.addColorStop(1, '#8a6a22');
+        ctx.fillStyle = rvg;
         ctx.beginPath(); ctx.arc(px, py, 7, 0, TAU); ctx.fill();
         // le gland de soie
         const ta = tassel.a, len = L.S * 0.16, ex = px + Math.sin(ta) * len, ey = py + Math.cos(ta) * len;
@@ -1135,7 +1411,50 @@ export function create(api) {
         ctx.beginPath(); ctx.moveTo(ex - 4, ey); ctx.lineTo(ex + 4, ey); ctx.lineTo(ex + 7 + Math.sin(ta) * 4, ey + 22); ctx.lineTo(ex - 7 + Math.sin(ta) * 4, ey + 22); ctx.fill();
         ctx.fillStyle = '#e8b04a';
         ctx.fillRect(ex - 4, ey - 1, 8, 3);
+        // les gouttes en vol : un trait de bleu de Prusse, un point de lumière ; l'écume, en flocons crème
+        if (drops.length) {
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(58,98,158,0.92)';
+          for (let bin = 0; bin < 3; bin++) {
+            ctx.lineWidth = [1.8, 3, 4.4][bin];
+            ctx.beginPath();
+            for (const d of drops) {
+              if (d.foam || (d.s > 2.6 ? 2 : d.s > 1.6 ? 1 : 0) !== bin) continue;
+              const x = d.x + L.ox, y = floorAt(L, d.z) - d.h, k = 0.018;
+              ctx.moveTo(x, y); ctx.lineTo(x - d.vx * k - 0.3, y + d.vh * k - 0.3);
+            }
+            ctx.stroke();
+          }
+          ctx.lineCap = 'butt';
+          ctx.fillStyle = 'rgba(236,243,255,0.85)';
+          ctx.beginPath();
+          for (const d of drops) {
+            if (d.foam || d.s < 1.3) continue;
+            const x = d.x + L.ox - 0.5, y = floorAt(L, d.z) - d.h - 0.5;
+            ctx.moveTo(x + d.s * 0.4, y); ctx.arc(x, y, d.s * 0.4, 0, TAU);
+          }
+          ctx.fill();
+          ctx.fillStyle = '#f4efe3';
+          for (const d of drops) {
+            if (!d.foam) continue;
+            ctx.globalAlpha = 0.9 * clamp((3.2 - d.age) / 0.8, 0, 1);
+            ctx.beginPath(); ctx.arc(d.x + L.ox, floorAt(L, d.z) - d.h, d.s, 0, TAU); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
       },
+      down(p, L) {
+        if (!this.hit(p.x, p.y, L)) return false;
+        const g = geo(L);
+        held = { a: Math.atan2(p.y - g.py, p.x - g.px), r0: rot, to: rot };
+        return true;
+      },
+      move(p, L) {
+        if (!held) return;
+        const g = geo(L);
+        held.to = clamp(held.r0 + angleDiff(Math.atan2(p.y - g.py, p.x - g.px), held.a), -0.9, 0.9);
+      },
+      up() { held = null; },
       tap(x, y, L) {
         if (!this.hit(x, y, L) || anim >= 0) return false;
         anim = 0;
@@ -1158,6 +1477,8 @@ export function create(api) {
     const ageOf = n => (n <= 2 ? 0 : n <= 4 ? 1 : n <= 8 ? 2 : 3);
     const KW = 420, KH = 580;
     let num = 1, kc = null, door = null, doorKey = '', lean = 0, flash = 0, keyTurn = 0;
+    const kmotes = []; // des poussières de couleur qui sortent par la serrure
+    let kmoteT = 0, walker = -1, walkT = 7;
     const seenNums = new Set([1]);
     const look = { x: 0, y: 0 };
     function paintNumber(n) {
@@ -1261,6 +1582,16 @@ export function create(api) {
         look.y += (ty - look.y) * Math.min(1, dt * 3);
         flash = Math.max(0, flash - dt * 1.5);
         keyTurn = Math.max(0, keyTurn - dt * 2);
+        // derrière la porte, quelqu'un passe de temps en temps : son ombre traverse le rai de lumière
+        walkT -= dt;
+        if (walkT < 0 && walker < 0) { walker = 0; walkT = 13 + Math.random() * 15; }
+        if (walker >= 0) { walker += dt * 0.26; if (walker > 1.2) walker = -1; }
+        kmoteT -= dt;
+        if (kmoteT < 0 && kmotes.length < 14) {
+          kmoteT = 0.4 + Math.random() * 0.8;
+          kmotes.push({ x: g.kx - L.ox + (Math.random() - 0.5) * g.kr, y: g.ky + g.kr * (0.2 + Math.random()), vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.6) * 20, age: 0, life: 3 + Math.random() * 3, c: pick(Math.random, AGES[ageOf(num)].cols), s: 0.8 + Math.random() * 1.5 });
+        }
+        for (let i = kmotes.length - 1; i >= 0; i--) { const m = kmotes[i]; m.age += dt; m.vx *= 1 - dt * 0.25; m.vy += Math.sin(m.age * 2 + m.s * 3) * 7 * dt; m.x += m.vx * dt; m.y += m.vy * dt; if (m.age > m.life) kmotes.splice(i, 1); }
       },
       draw(ctx, L, t) {
         const g = geo(L), d = makeDoor(L);
@@ -1278,6 +1609,32 @@ export function create(api) {
         lg.addColorStop(0, lc + '55'); lg.addColorStop(1, lc + '00');
         ctx.fillStyle = lg;
         ctx.fillRect(g.kx - L.S, g.ky - L.S, L.S * 2, L.S * 2);
+        // et sous la porte : un rai, qui se couche sur le parquet (moins là où passent des pieds)
+        {
+          const fy = L.floorY, x0 = g.dx0 + 3, x1 = g.dx0 + dw - 3, D = (H - fy) * 0.62, sp = (x1 - x0) * 0.35;
+          const ug = ctx.createLinearGradient(0, fy, 0, fy + D);
+          ug.addColorStop(0, lc + '48'); ug.addColorStop(1, lc + '00');
+          ctx.fillStyle = ug;
+          ctx.beginPath();
+          ctx.moveTo(x0, fy); ctx.lineTo(x1, fy); ctx.lineTo(x1 + sp, fy + D); ctx.lineTo(x0 - sp, fy + D); ctx.closePath();
+          const feet = [];
+          if (walker >= 0) {
+            const wx = lerp(x0 - 40, x1 + 40, walker / 1.2), stp = Math.sin(walker * 46);
+            for (const [o, k] of [[-10, stp], [10, -stp]]) {
+              const fx = wx + o + k * 5;
+              if (fx < x0 + 6 || fx > x1 - 6) continue;
+              feet.push(fx);
+              const fan = (fx - (x0 + x1) / 2) / ((x1 - x0) / 2) * sp;
+              ctx.moveTo(fx - 6, fy); ctx.lineTo(fx - 6 + fan - 10, fy + D); ctx.lineTo(fx + 6 + fan + 10, fy + D); ctx.lineTo(fx + 6, fy); ctx.closePath();
+            }
+          }
+          ctx.fill('evenodd');
+          ctx.fillStyle = lc + 'b0';
+          ctx.fillRect(x0, fy - 2.5, x1 - x0, 2.5);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.fillStyle = 'rgba(10,6,4,0.8)';
+          for (const fx of feet) ctx.fillRect(fx - 6, fy - 2.5, 12, 2.5);
+        }
         ctx.globalCompositeOperation = 'source-over';
         // l'entrée de serrure en laiton
         const er = L.S * 0.15 * (1 + lean * 0.6);
@@ -1305,6 +1662,17 @@ export function create(api) {
         ctx.lineWidth = 2;
         keyholePath(ctx, g);
         ctx.stroke();
+        // les poussières de couleur, échappées par la serrure
+        if (kmotes.length) {
+          ctx.globalCompositeOperation = 'lighter';
+          for (const m of kmotes) {
+            ctx.globalAlpha = Math.min(1, m.age / 0.6) * clamp((m.life - m.age) / 1.2, 0, 1) * 0.85;
+            ctx.fillStyle = m.c;
+            ctx.beginPath(); ctx.arc(m.x + L.ox, m.y, m.s, 0, TAU); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        }
         // la clé qui tourne, une fraction de seconde
         if (keyTurn > 0) {
           ctx.save();
@@ -1350,6 +1718,7 @@ export function create(api) {
       ['#f3eee2', '#20263c', '#f3eee2', '#20263c'],
     ];
     let phi = 0, w = 0.6, tickAcc = 0, spun = false, drg = null;
+    const sparks = [];
     const geo = L => { const seatY = L.floorY - L.S * 0.52, RW = L.S * 0.37; return { seatY, RW, hx: L.cx, hy: seatY - RW - L.S * 0.06 }; };
     function disc(ctx, x, y, R, a) {
       const n = DISC.length;
@@ -1364,7 +1733,7 @@ export function create(api) {
     return {
       extra: () => (Math.abs(w) > 2 ? `${(Math.abs(w) / TAU).toFixed(1).replace('.', ',')} tours par seconde` : ''),
       hit(x, y, L) { const g = geo(L); return Math.hypot(x - g.hx, y - g.hy) < g.RW * 1.08; },
-      update(dt) {
+      update(dt, t, L) {
         w *= Math.exp(-dt * 0.32);
         if (Math.abs(w) < 0.25 && !drg) w += (0.25 * Math.sign(w || 1) - w) * dt * 0.5; // elle ne s'arrête jamais tout à fait
         phi += w * dt;
@@ -1378,9 +1747,25 @@ export function create(api) {
           [0, 2, 4, 7].forEach((d, k) => audio.note(d + 3, { type: 'bell', vel: 0.08, dur: 2.5, at: k * 0.08 }));
         }
         if (Math.abs(w) < 6) spun = false;
+        if (Math.abs(w) > 3.5 && sparks.length < (q < 0.85 ? 50 : 90)) {
+          const g = geo(L), R = g.RW * 0.96, n = Math.min(5, (Math.abs(w) - 3) * dt * 4 + Math.random()) | 0;
+          for (let i = 0; i < n; i++) {
+            const ring = (Math.random() * (DISC.length - 1)) | 0, rr = (R * (ring + 0.3 + Math.random() * 0.6)) / DISC.length, a = Math.random() * TAU;
+            const quad = Math.floor((((a - phi) % TAU) + TAU) % TAU / (Math.PI / 2)) % 4, vt = clamp(w * rr, -650, 650);
+            sparks.push({ x: g.hx + Math.cos(a) * rr - L.ox, y: g.hy + Math.sin(a) * rr, vx: -Math.sin(a) * vt + Math.cos(a) * 40, vy: Math.cos(a) * vt + Math.sin(a) * 40, c: DISC[ring][quad], age: 0, life: 0.45 + Math.random() * 0.5 });
+          }
+        }
+        for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; s.vy += 240 * dt; s.vx *= 1 - dt * 1.8; s.vy *= 1 - dt * 1.8; s.x += s.vx * dt; s.y += s.vy * dt; if (s.age > s.life) sparks.splice(i, 1); }
       },
       draw(ctx, L) {
         const { seatY, RW, hx, hy } = geo(L), S = L.S, fy = L.floorY;
+        // vite, toutes les couleurs se mêlent en une lumière presque blanche, qui déborde sur le mur
+        if (Math.abs(w) > 3) {
+          ctx.globalCompositeOperation = 'lighter';
+          drawGlow(ctx, glow([255, 232, 205], 64), hx, hy, RW * 2.1, Math.min(0.45, (Math.abs(w) - 3) * 0.03));
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+        }
         // le tabouret de cuisine, peint en blanc
         const sw = S * 0.21, legs = [[-sw * 0.92, -sw * 1.12, 0.8], [sw * 0.92, sw * 1.12, 0.8], [-sw * 0.55, -sw * 0.68, 1], [sw * 0.55, sw * 0.68, 1]];
         ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -1433,6 +1818,21 @@ export function create(api) {
         hg.addColorStop(0, '#ffffff'); hg.addColorStop(1, '#6a6e76');
         ctx.fillStyle = hg;
         ctx.beginPath(); ctx.arc(hx, hy, 9, 0, TAU); ctx.fill();
+        // les étincelles : des éclats de couleur jetés par la force centrifuge
+        if (sparks.length) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          ctx.lineWidth = 2.6;
+          for (const s of sparks) {
+            const x = s.x + L.ox;
+            ctx.globalAlpha = clamp(1 - s.age / s.life, 0, 1);
+            ctx.strokeStyle = s.c;
+            ctx.beginPath(); ctx.moveTo(x, s.y); ctx.lineTo(x - s.vx * 0.035, s.y - s.vy * 0.035); ctx.stroke();
+          }
+          ctx.lineCap = 'butt';
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        }
       },
       down(p, L) { const g = geo(L); if (Math.hypot(p.x - g.hx, p.y - g.hy) > g.RW * 1.08) return false; drg = { a: Math.atan2(p.y - g.hy, p.x - g.hx), t: engine.t }; return true; },
       move(p, L) {
@@ -1461,8 +1861,11 @@ export function create(api) {
     let tailInit = false;
     const SHAPES = ['algue', 'oiseau', 'poisson', 'meduse', 'corail', 'oiseau', 'algue', 'etoile', 'poisson', 'oiseau', 'corail', 'algue'];
     const cells = [];
-    for (let row = 0; row < 6; row++) for (let col = 0; col < 4; col++) cells.push({ row, col, shape: (row * 4 + col) % 3 === 1 ? null : SHAPES[(row * 5 + col * 3) % SHAPES.length], rot: r.range(-0.6, 0.6), ph: r() * TAU, flip: r() < 0.5 ? -1 : 1 });
+    for (let row = 0; row < 6; row++) for (let col = 0; col < 4; col++) cells.push({ row, col, shape: (row * 4 + col) % 3 === 1 ? null : SHAPES[(row * 5 + col * 3) % SHAPES.length], rot: r.range(-0.6, 0.6), ph: r() * TAU, flip: r() < 0.5 ? -1 : 1, jx: r.range(-1.2, 1.2), jy: r.range(-1.2, 1.2), f: null });
     const BOWS = ['#d6402f', '#f2c42a', '#2f8a4a', '#e57aa8', '#f08a2c', '#2f62b0'];
+    // les découpes s'échappent : 'fly' en liberté, 'rest' posées sur le parquet, 'home' sur le chemin du retour
+    let restless = 9, cool = 0, snapT = 0;
+    const FLIERS = q < 0.85 ? 6 : 9;
     function shape(ctx, name) {
       ctx.beginPath();
       if (name === 'oiseau') {
@@ -1493,22 +1896,197 @@ export function create(api) {
     const geo = L => { const S = L.S; return { ax: L.cx, ay: L.cy - S * 0.04, w: S * 0.27, h1: S * 0.25, h2: S * 0.42, post: [L.cx - Math.min(S * 0.62, W * 0.38), L.floorY] }; };
     const toLocal = (x, y, g) => { const c = Math.cos(-k.roll), s = Math.sin(-k.roll), dx = x - (g.ax + k.x), dy = y - (g.ay + k.y); return [dx * c - dy * s, dx * s + dy * c]; };
     const inKite = (lx, ly, g) => Math.abs(lx) / g.w + (ly < 0 ? -ly / g.h1 : ly / g.h2) <= 1;
+    const cellLocal = (c, g) => [-g.w + (c.col + 0.5) * (g.w / 2), -g.h1 + (c.row + 0.5) * ((g.h1 + g.h2) / 6)];
+    // la place d'une case à l'écran, le cerf-volant tel qu'il vole
+    const cellWorld = (c, g) => { const [lx, ly] = cellLocal(c, g), cs = Math.cos(k.roll), sn = Math.sin(k.roll); return [g.ax + k.x + lx * cs - ly * sn, g.ay + k.y + lx * sn + ly * cs]; };
+    const cellSize = g => Math.min(g.w / 2, (g.h1 + g.h2) / 6) * 0.42;
+    // seules les découpes qu'on voit vraiment peuvent partir (les coins du quadrillage dépassent du losange)
+    const free = g => cells.filter(c => c.shape && !c.f && (([lx, ly]) => Math.abs(lx) / g.w + (ly < 0 ? -ly / g.h1 : ly / g.h2) < 0.9)(cellLocal(c, g)));
+    let face = null, faceKey = '';
+    // le papier gouaché : deux bleus en damier, des cases collées un peu de travers, des coups de pinceau
+    function ensureFace(g) {
+      const dpr = Math.min(2, engine.dpr || 1), key = `${Math.round(g.w)}|${Math.round(g.h1 + g.h2)}|${dpr}`;
+      if (key === faceKey) return;
+      faceKey = key;
+      const fw = g.w * 2, fh = g.h1 + g.h2, cw = fw / 4, ch = fh / 6, rr = rng(1946);
+      face = makeCanvas(Math.ceil(fw * dpr), Math.ceil(fh * dpr));
+      const f = face.getContext('2d');
+      f.scale(dpr, dpr);
+      f.fillStyle = '#3a6fb8';
+      f.fillRect(0, 0, fw, fh);
+      for (const c of cells) {
+        const dark = (c.row + c.col) % 2 === 1, x0 = c.col * cw + c.jx, y0 = c.row * ch + c.jy;
+        f.fillStyle = dark ? '#3a6fb8' : '#77a6dc';
+        f.fillRect(x0 - 1, y0 - 1, cw + 2, ch + 2);
+        f.save();
+        f.beginPath(); f.rect(x0 - 1, y0 - 1, cw + 2, ch + 2); f.clip();
+        f.lineCap = 'round';
+        for (let i = 0; i < 22; i++) {
+          const a = rr.range(-0.35, 0.35) + (rr() < 0.5 ? 0 : Math.PI / 2), cx = x0 + rr() * cw, cy = y0 + rr() * ch, len = rr.range(cw * 0.15, cw * 0.45);
+          f.globalAlpha = rr.range(0.05, 0.14);
+          f.strokeStyle = rr() < 0.5 ? (dark ? '#2a5aa0' : '#5f93d0') : (dark ? '#4f84c8' : '#8db6e4');
+          f.lineWidth = rr.range(2, Math.max(3, cw * 0.14));
+          f.beginPath(); f.moveTo(cx - Math.cos(a) * len, cy - Math.sin(a) * len); f.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); f.stroke();
+        }
+        f.restore();
+        f.globalAlpha = 1;
+        // le bord d'une feuille collée sur l'autre
+        f.strokeStyle = 'rgba(20,40,80,0.18)';
+        f.lineWidth = 0.8;
+        f.strokeRect(x0, y0, cw, ch);
+      }
+    }
+    // une découpe se décolle : elle garde la vitesse qu'on lui donne
+    function release(c, g, L, vx, vy) {
+      const [x, y] = cellWorld(c, g), kind = c.shape;
+      c.f = {
+        st: 'fly', x: x - L.ox, y, vx, vy, a: c.rot + k.roll, va: (Math.random() - 0.5) * 3, sc: 1, age: 0, life: 8 + Math.random() * 6,
+        ph: Math.random() * TAU, hd: Math.atan2(vy, vx), sd: Math.random() * 100, fl: 0, fr: 2.2 + Math.random() * 1.4,
+        z: 0.04 + Math.random() * 0.3, big: kind === 'oiseau' || kind === 'poisson' || kind === 'meduse' ? 1.9 : 1.7, kgo: 0,
+      };
+      if (engine.t - snapT > 0.08) { snapT = engine.t; audio.noise({ freq: 2400 + Math.random() * 1400, q: 0.9, dur: 0.12, vel: 0.03, type: 'bandpass', send: 0.3 }); }
+    }
+    function flyStep(c, f, dt, t, L, g) {
+      f.age += dt;
+      const kind = c.shape, top = H * 0.1, bottom = L.floorY - 30, left = W * 0.08, right = W * 0.92;
+      f.sc += (f.big - f.sc) * Math.min(1, dt * 1.6);
+      // le souffle : une main qui passe vite pousse le papier
+      if (input.inside) {
+        const dx = f.x + L.ox - input.x, dy = f.y - input.y, d = Math.hypot(dx, dy), sp = Math.hypot(input.vx, input.vy);
+        if (d < 130 && sp > 150) { const kf = (1 - d / 130) * Math.min(1.5, sp / 600) * dt * 5; f.vx += input.vx * kf; f.vy += input.vy * kf; f.va += (Math.random() - 0.5) * kf * 30; if (f.st === 'rest') { f.st = 'fly'; f.vy -= 120; } f.life = Math.max(f.life, f.age + 4); }
+      }
+      if (f.st === 'rest') {
+        if (f.age > f.life) { f.st = 'home'; f.vy = -140; f.kgo = 0; }
+        return;
+      }
+      if (f.st === 'home' || f.age > f.life) {
+        // le retour : un ressort qui se raidit, vers la case qui bouge avec le cerf-volant
+        if (f.st !== 'home') { f.st = 'home'; f.kgo = 0; }
+        const [tx, ty] = cellWorld(c, g), dx = tx - L.ox - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
+        f.kgo = Math.min(1, f.kgo + dt * 0.45);
+        f.vx += (dx * 9 * f.kgo - f.vx * (2 + 3 * f.kgo)) * dt;
+        f.vy += (dy * 9 * f.kgo - f.vy * (2 + 3 * f.kgo)) * dt;
+        f.big = 1 + 0.8 * clamp(d / 160, 0, 1);
+        f.a += angleDiff(c.rot + k.roll, f.a) * Math.min(1, dt * (1 + 5 * f.kgo));
+        f.fl *= Math.max(0, 1 - dt * 3);
+        f.x += f.vx * dt; f.y += f.vy * dt;
+        f.ph += dt * 9;
+        if ((d < 2.5 && f.kgo > 0.5) || f.age > f.life + 9) {
+          c.f = null;
+          if (engine.t - snapT > 0.15) { snapT = engine.t; audio.note([0, 4, 7, 9, 11][(Math.random() * 5) | 0], { type: 'glass', vel: 0.03, dur: 1, oct: 1, send: 0.5 }); }
+        }
+        return;
+      }
+      // les murs de la salle : on fait demi-tour en douceur
+      const steer = (f.x < left ? 1 : f.x > right ? -1 : 0), steerY = (f.y < top ? 1 : f.y > bottom - 40 ? -1 : 0);
+      if (kind === 'oiseau') {
+        // l'oiseau : il bat des ailes, plane, tourne
+        f.hd += (noise.n2(f.sd, t * 0.35) * 1.8) * dt;
+        if (steer || steerY) f.hd += angleDiff(Math.atan2(L.cy * 0.8 - f.y, W * 0.5 - f.x), f.hd) * dt * 1.6;
+        const sp = 105;
+        f.vx += (Math.cos(f.hd) * sp - f.vx) * dt * 1.4; f.vy += (Math.sin(f.hd) * sp * 0.55 - f.vy) * dt * 1.4;
+        f.ph += dt * (f.vy < -10 ? 11 : 6.5);
+        f.a += (clamp(f.vx * 0.0025, -0.35, 0.35) - f.a) * Math.min(1, dt * 3);
+      } else if (kind === 'poisson') {
+        // le poisson : il nage dans l'air comme dans la mer, en ondulant
+        f.hd += noise.n2(f.sd, t * 0.3) * 1.3 * dt;
+        if (steer || steerY) f.hd += angleDiff(Math.atan2(L.cy - f.y, W * 0.5 - f.x), f.hd) * dt * 1.8;
+        const sp = 80;
+        f.vx += (Math.cos(f.hd) * sp - f.vx) * dt * 1.2; f.vy += (Math.sin(f.hd) * sp * 0.4 - f.vy) * dt * 1.2;
+        f.ph += dt * 10;
+        const head = Math.atan2(f.vy, Math.abs(f.vx)) * (f.vx > 0 ? -1 : 1);
+        f.a += (head - f.a) * Math.min(1, dt * 3);
+      } else if (kind === 'meduse') {
+        // la méduse : elle pulse, monte d'un coup, redescend doucement
+        const before = Math.sin(f.ph);
+        f.ph += dt * 2.6;
+        const pulse = Math.max(0, Math.sin(f.ph));
+        if (before <= 0 && Math.sin(f.ph) > 0 && f.y > top + 30) f.vy -= 70;
+        f.vy += (22 - f.vy * 1.1) * dt;
+        f.vx += ((noise.n2(f.sd, t * 0.2) * 30 + steer * 40) - f.vx) * dt;
+        f.a += (-f.a + f.vx * 0.004) * dt * 2;
+        f.fl = pulse;
+      } else {
+        // le papier : il tombe en feuille morte, se balance, se retourne
+        f.ph += dt * f.fr;
+        const sway = Math.sin(f.ph);
+        f.vx += ((sway * 75 + noise.n2(f.sd, t * 0.25) * 30 + steer * 60) - f.vx) * dt * 2;
+        f.vy += ((34 + 24 * Math.cos(f.ph * 2)) - f.vy) * dt * 2;
+        f.a += (sway * 0.9 + f.va * 0.2 - f.a) * Math.min(1, dt * 3);
+        f.va *= Math.max(0, 1 - dt);
+        f.fl += dt * f.fr * 0.55;
+        const fy = floorAt(L, f.z);
+        if (f.y >= fy) { f.y = fy; f.st = 'rest'; f.vx = f.vy = 0; f.life = Math.max(f.life, f.age + 3 + Math.random() * 4); audio.noise({ freq: 1800, q: 0.7, dur: 0.06, vel: 0.012, type: 'bandpass' }); }
+      }
+      f.x += f.vx * dt; f.y += f.vy * dt;
+    }
+    function drawPaper(ctx, c, f, L, s) {
+      const x = f.x + L.ox, y = f.y, kind = c.shape;
+      let sx = 1, sy = 1, a = f.a;
+      if (kind === 'oiseau') sy = 0.35 + 0.65 * Math.abs(Math.sin(f.ph));
+      else if (kind === 'poisson') { sx = f.vx > 0 ? -1 : 1; a += 0.13 * Math.sin(f.ph); }
+      else if (kind === 'meduse') { sx = 1 - 0.16 * f.fl; sy = 1 + 0.12 * f.fl; }
+      else { sx = f.st === 'home' ? Math.cos(f.fl) || 0.01 : Math.cos(f.fl); if (Math.abs(sx) < 0.08) sx = 0.08 * Math.sign(sx || 1); }
+      if (f.st === 'rest') sy *= 0.32;
+      if (kind !== 'oiseau' && kind !== 'poisson' && kind !== 'meduse') sx *= c.flip;
+      const back = sx * c.flip < 0 && kind !== 'oiseau' && kind !== 'poisson' && kind !== 'meduse';
+      // l'ombre sur le mur, plus loin quand la découpe s'approche de nous ; au sol, presque rien
+      const off = f.st === 'rest' ? 2 : 8 + f.sc * 4;
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.save();
+        ctx.translate(x + (pass ? 0 : off), y + (pass ? 0 : off * 1.3));
+        ctx.rotate(a);
+        ctx.scale(s * sx, s * sy);
+        const col = pass ? (back ? '#d6cfbc' : '#f3efe3') : 'rgba(0,0,0,0.2)';
+        ctx.fillStyle = col; ctx.strokeStyle = col;
+        shape(ctx, kind);
+        ctx.restore();
+      }
+    }
     return {
       hit(x, y, L) { const g = geo(L), [lx, ly] = toLocal(x, y, g); return inKite(lx, ly, g); },
       update(dt, t, L) {
         const g = geo(L);
         const wind = 0.6 + 0.4 * noise.n2(t * 0.15, 3.7);
         let fx = -k.x * 2.2 + Math.sin(t * 0.5) * 30 * wind, fy = -k.y * 2.2 + Math.cos(t * 0.37) * 18;
+        cool -= dt;
         if (input.inside) {
           const dx = g.ax + k.x - input.x, dy = g.ay + k.y - input.y, d = Math.hypot(dx, dy), sp = Math.hypot(input.vx, input.vy);
           if (d < L.S * 0.8 && sp > 120) { fx += input.vx * 1.6 * (1 - d / (L.S * 0.8)); fy += input.vy * 1.2 * (1 - d / (L.S * 0.8)); }
+          // souffler fort sur le cerf-volant décolle ses découpes, une à une
+          if (d < L.S * 0.55 && sp > 650 && cool < 0) {
+            const fl = free(g), flying = cells.filter(c => c.f).length;
+            if (fl.length && flying < FLIERS) {
+              let best = fl[0], bd = 1e9;
+              for (const c of fl) { const [cx2, cy2] = cellWorld(c, g), dd = Math.hypot(cx2 - input.x, cy2 - input.y) + Math.random() * 40; if (dd < bd) { bd = dd; best = c; } }
+              release(best, g, L, input.vx * 0.3 + (Math.random() - 0.5) * 60, input.vy * 0.3 - 40 - Math.random() * 60);
+              cool = 0.16;
+            }
+          }
+        }
+        // et sans personne, de temps en temps, une découpe s'impatiente
+        restless -= dt;
+        if (restless < 0) {
+          restless = 11 + Math.random() * 10;
+          const fl = free(g);
+          if (fl.length && cells.filter(c => c.f).length < 3) { const c = fl[(Math.random() * fl.length) | 0]; release(c, g, L, (Math.random() - 0.5) * 120, -60 - Math.random() * 50); }
         }
         k.vx += (fx - k.vx * 1.5) * dt; k.vy += (fy - k.vy * 1.5) * dt;
         k.x = clamp(k.x + k.vx * dt, -L.S * 0.25, L.S * 0.25); k.y = clamp(k.y + k.vy * dt, -L.S * 0.15, L.S * 0.12);
         let roll = clamp(k.vx * 0.004, -0.5, 0.5) + 0.06 * Math.sin(t * 0.9);
-        if (k.loop >= 0) { k.loop += dt; roll += TAU * easeInOut(clamp(k.loop / 1.3, 0, 1)); if (k.loop > 1.3) k.loop = -1; }
+        if (k.loop >= 0) {
+          const before = k.loop;
+          k.loop += dt; roll += TAU * easeInOut(clamp(k.loop / 1.3, 0, 1));
+          // au milieu du looping, la force centrifuge arrache quelques découpes
+          if (before < 0.55 && k.loop >= 0.55) {
+            const fl = free(g).sort(() => Math.random() - 0.5).slice(0, Math.max(0, Math.min(3, FLIERS - cells.filter(c => c.f).length)));
+            for (const c of fl) { const [cx2, cy2] = cellWorld(c, g), ox = cx2 - (g.ax + k.x), oy = cy2 - (g.ay + k.y), sp = 5; release(c, g, L, -oy * sp + ox * 1.5, ox * sp + oy * 1.5); }
+          }
+          if (k.loop > 1.3) k.loop = -1;
+        }
         k.roll += angleDiff(roll, k.roll) * Math.min(1, dt * 6);
         if (k.loop >= 0) k.roll = roll;
+        for (const c of cells) if (c.f) flyStep(c, c.f, dt, t, L, g);
         // la queue : une chaîne de Verlet, nouée de rubans
         const c = Math.cos(k.roll), s = Math.sin(k.roll), bx = g.ax + k.x - s * g.h2, by = g.ay + k.y + c * g.h2, seg = L.S * 0.043;
         if (!tailInit || Math.hypot(tail[0].x - bx, tail[0].y - by) > 120) { tail.forEach((p, i) => { p.x = p.px = bx; p.y = p.py = by + i * seg; }); tailInit = true; }
@@ -1525,7 +2103,10 @@ export function create(api) {
         }
       },
       draw(ctx, L, t) {
-        const g = geo(L), x = g.ax + k.x, y = g.ay + k.y;
+        const g = geo(L), x = g.ax + k.x, y = g.ay + k.y, s0 = cellSize(g);
+        ensureFace(g);
+        // les découpes tombées dorment sur le parquet, sous tout le reste
+        for (const c of cells) if (c.f && c.f.st === 'rest') drawPaper(ctx, c, c.f, L, s0 * c.f.sc);
         // le poteau de musée, et la ficelle qui y est nouée
         const [px, py] = g.post, ph = L.S * 0.34;
         ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -1559,21 +2140,17 @@ export function create(api) {
         kite();
         ctx.save();
         ctx.clip();
-        const cw = (g.w * 2) / 4, ch = (g.h1 + g.h2) / 6;
-        for (const c of cells) {
-          const cx2 = -g.w + c.col * cw, cy2 = -g.h1 + c.row * ch;
-          ctx.fillStyle = (c.row + c.col) % 2 ? '#3a6fb8' : '#77a6dc';
-          ctx.fillRect(cx2 - 0.5, cy2 - 0.5, cw + 1, ch + 1);
-        }
-        ctx.fillStyle = '#f3efe3';
-        ctx.strokeStyle = '#f3efe3';
+        ctx.drawImage(face, -g.w, -g.h1, g.w * 2, g.h1 + g.h2);
         for (const c of cells) {
           if (!c.shape) continue;
+          const [lx, ly] = cellLocal(c, g);
           ctx.save();
-          ctx.translate(-g.w + (c.col + 0.5) * cw, -g.h1 + (c.row + 0.5) * ch);
-          ctx.rotate(c.rot + 0.12 * Math.sin(t * 1.2 + c.ph));
-          const s = Math.min(cw, ch) * 0.42;
-          ctx.scale(s * c.flip, s);
+          ctx.translate(lx, ly);
+          ctx.rotate(c.rot + (c.f ? 0 : 0.12 * Math.sin(t * 1.2 + c.ph)));
+          ctx.scale(s0 * c.flip, s0);
+          // partie, la découpe laisse sa trace de colle, un peu plus sombre que le papier
+          const col = c.f ? 'rgba(16,36,84,0.3)' : '#f3efe3';
+          ctx.fillStyle = col; ctx.strokeStyle = col;
           shape(ctx, c.shape);
           ctx.restore();
         }
@@ -1586,6 +2163,8 @@ export function create(api) {
         kite();
         ctx.stroke();
         ctx.restore();
+        // et celles qui volent, devant tout
+        for (const c of cells) if (c.f && c.f.st !== 'rest') drawPaper(ctx, c, c.f, L, s0 * c.f.sc);
       },
       tap(x, y, L) {
         if (!this.hit(x, y, L) || k.loop >= 0) return false;
@@ -1875,6 +2454,110 @@ export function create(api) {
 
   const rooms = [makeMondrian(), makeVanGogh(), makeSeurat(), makeKandinsky(), makeHokusai(), makeKlint(), makeDelaunay(), makeMatisse(), makeOp(), makeToi()];
 
+  // ——— Le chat du musée : de temps en temps, il traverse une salle, s'assied devant l'œuvre, la regarde, et repart
+  const cat = { on: false, room: 0, x: 0, dir: 1, st: 'walk', t: 0, ph: 0, sit: 0, wait: (globalThis.__seveEtres ? 2 : 22 + Math.random() * 20), tx: 0, look: 0, turn: 1, purr: 0 };
+  function catSize(L) { return L.S * (L.P ? 0.15 : 0.13); }
+  function updateCat(dt, t) {
+    if (!cat.on) {
+      if (!settled) return;
+      cat.wait -= dt;
+      if (cat.wait > 0) return;
+      const L = layout(cur), h = catSize(L);
+      cat.on = true; cat.room = cur; cat.dir = Math.random() < 0.5 ? 1 : -1; cat.st = 'walk'; cat.t = 0; cat.sit = 0; cat.turn = 1;
+      cat.x = cat.dir > 0 ? -h * 1.5 : W + h * 1.5;
+      cat.tx = L.cx - L.ox + cat.dir * L.S * (0.05 + Math.random() * 0.12);
+      return;
+    }
+    const L = layout(cat.room), h = catSize(L);
+    cat.t += dt;
+    cat.purr = Math.max(0, cat.purr - dt);
+    cat.look += ((cat.purr > 0 || (cat.st === 'sit' && cat.t > 4 && cat.t < 5.6) ? 1 : 0) - cat.look) * Math.min(1, dt * 5);
+    const speed = h * 0.9;
+    if (cat.st === 'walk' || cat.st === 'leave') {
+      cat.x += cat.dir * speed * dt * (cat.purr > 0 ? 0.2 : 1);
+      cat.ph += (speed * dt * (cat.purr > 0 ? 0.2 : 1)) / (h * 0.42);
+      if (cat.st === 'walk' && (cat.x - cat.tx) * cat.dir >= 0) { cat.st = 'sit'; cat.t = 0; }
+      if (cat.st === 'leave' && (cat.x < -h * 2 || cat.x > W + h * 2)) { cat.on = false; cat.wait = globalThis.__seveEtres ? 3 : 45 + Math.random() * 40; }
+    } else {
+      // assis : il se pose, regarde le tableau, se retourne un instant vers nous, puis s'en va
+      cat.sit = Math.min(1, cat.sit + dt * 2.5);
+      if (cat.t > 8 + Math.random() * 0.02) { cat.st = 'leave'; cat.sit = 0; }
+    }
+  }
+  function drawCat(ctx, L, t) {
+    const h = catSize(L), x = cat.x + L.ox, y = floorAt(L, 0.1), col = '#121016', rim = 'rgba(255,214,160,0.28)';
+    ctx.save();
+    ctx.translate(x, y);
+    // son ombre sur le parquet
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(0, 0, h * (cat.st === 'sit' ? 0.4 : 0.62), h * 0.07, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = col; ctx.strokeStyle = col;
+    ctx.lineCap = 'round';
+    if (cat.st === 'sit') {
+      // de dos, assis, la tête levée vers l'œuvre ; la queue enroulée dont le bout bat la mesure
+      const k = easeInOut(cat.sit), lk = cat.look;
+      ctx.beginPath();
+      ctx.ellipse(0, -h * 0.3, h * 0.33, h * 0.32 * k + h * 0.1, 0, 0, TAU);
+      ctx.ellipse(0, -h * 0.62 * k - h * 0.1, h * 0.24, h * 0.26, 0, 0, TAU);
+      ctx.fill();
+      const hy = -h * (0.95 * k + 0.2), hx = lk * h * 0.06;
+      ctx.beginPath(); ctx.arc(hx, hy, h * 0.2, 0, TAU); ctx.fill();
+      ctx.beginPath();
+      for (const s of [-1, 1]) { ctx.moveTo(hx + s * h * 0.07, hy - h * 0.14); ctx.lineTo(hx + s * h * (0.17 + lk * 0.02), hy - h * 0.34); ctx.lineTo(hx + s * h * 0.19, hy - h * 0.08); }
+      ctx.fill();
+      // il se retourne : deux yeux d'or
+      if (lk > 0.3) {
+        ctx.fillStyle = `rgba(220,200,90,${(lk - 0.3) * 1.3})`;
+        ctx.beginPath(); ctx.ellipse(hx - h * 0.075, hy, h * 0.035, h * 0.025, 0, 0, TAU); ctx.ellipse(hx + h * 0.075, hy, h * 0.035, h * 0.025, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = col;
+      }
+      const tip = Math.sin(t * 2.4) * 0.5 + Math.sin(t * 5.3) * 0.15;
+      ctx.lineWidth = h * 0.08;
+      ctx.beginPath(); ctx.moveTo(h * 0.15, -h * 0.05); ctx.quadraticCurveTo(h * 0.55, h * 0.02, h * 0.6, -h * 0.12 - tip * h * 0.08); ctx.stroke();
+      ctx.strokeStyle = rim; ctx.lineWidth = h * 0.035;
+      ctx.beginPath(); ctx.arc(hx, hy, h * 0.19, -2.4, -0.8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -h * 0.62 * k - h * 0.1, h * 0.23, -2.6, -1.9); ctx.stroke();
+    } else {
+      // de profil, en marche : les pattes vont par paires diagonales, la queue haute qui ondule
+      ctx.scale(cat.dir, 1);
+      const ph = cat.ph, len = h * 1.25, bob = Math.abs(Math.sin(ph)) * h * 0.02;
+      ctx.lineWidth = h * 0.085;
+      ctx.beginPath();
+      for (const [hx, off] of [[0.32, 0], [0.26, Math.PI], [-0.3, Math.PI], [-0.36, 0]]) {
+        const s = Math.sin(ph + off), lift = Math.max(0, Math.cos(ph + off)) * h * 0.08;
+        const fx = hx * len + s * h * 0.17, kx = hx * len + s * h * 0.08 + (hx > 0 ? h * 0.02 : -h * 0.05);
+        ctx.moveTo(hx * len, -h * 0.42 + bob); ctx.lineTo(kx, -h * 0.2 - lift * 0.5); ctx.lineTo(fx, -lift);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.44, -h * 0.5 + bob);
+      ctx.bezierCurveTo(-len * 0.3, -h * 0.68 + bob, len * 0.2, -h * 0.66 + bob, len * 0.42, -h * 0.58 + bob);
+      ctx.bezierCurveTo(len * 0.5, -h * 0.4 + bob, len * 0.2, -h * 0.34 + bob, -len * 0.1, -h * 0.36 + bob);
+      ctx.bezierCurveTo(-len * 0.35, -h * 0.36 + bob, -len * 0.5, -h * 0.4 + bob, -len * 0.44, -h * 0.5 + bob);
+      ctx.fill();
+      const hx = len * 0.5, hy = -h * 0.74 + bob;
+      ctx.beginPath(); ctx.ellipse(hx, hy, h * 0.17, h * 0.15, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(hx + h * 0.12, hy - h * 0.02); ctx.lineTo(hx + h * 0.24, hy + h * 0.04); ctx.lineTo(hx + h * 0.12, hy + h * 0.1); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(hx - h * 0.1, hy - h * 0.1); ctx.lineTo(hx - h * 0.05, hy - h * 0.3); ctx.lineTo(hx + h * 0.02, hy - h * 0.12);
+      ctx.moveTo(hx + h * 0.02, hy - h * 0.13); ctx.lineTo(hx + h * 0.1, hy - h * 0.3); ctx.lineTo(hx + h * 0.13, hy - h * 0.08);
+      ctx.fill();
+      if (cat.look > 0.3) { ctx.fillStyle = `rgba(220,200,90,${(cat.look - 0.3) * 1.3})`; ctx.beginPath(); ctx.ellipse(hx + h * 0.08, hy - h * 0.02, h * 0.03, h * 0.022, 0, 0, TAU); ctx.fill(); ctx.fillStyle = col; }
+      const sw = Math.sin(t * 1.8) * 0.12;
+      ctx.lineWidth = h * 0.075;
+      ctx.beginPath(); ctx.moveTo(-len * 0.44, -h * 0.52 + bob); ctx.bezierCurveTo(-len * 0.62, -h * 0.6, -len * (0.6 + sw), -h * 1.0, -len * (0.5 + sw * 1.5), -h * 1.08); ctx.stroke();
+      ctx.strokeStyle = rim; ctx.lineWidth = h * 0.03;
+      ctx.beginPath(); ctx.moveTo(-len * 0.3, -h * 0.66 + bob); ctx.bezierCurveTo(-len * 0.1, -h * 0.7 + bob, len * 0.2, -h * 0.68 + bob, len * 0.36, -h * 0.62 + bob); ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    ctx.restore();
+  }
+  function catHit(p) {
+    if (!cat.on || cat.room !== cur) return false;
+    const L = layout(cur), h = catSize(L), x = cat.x + L.ox, y = floorAt(L, 0.1) - h * 0.5;
+    return Math.abs(p.x - x) < h * 0.8 && Math.abs(p.y - y) < h * 0.7;
+  }
+
   function resize(w, h) {
     W = w; H = h;
     camX = cur * W;
@@ -1903,6 +2586,7 @@ export function create(api) {
       if (seen.size >= N) secrets.find('vernissage');
     }
     if (magritte) { magritte.t += dt; if (magritte.t > 5.5) magritte = null; }
+    updateCat(dt, t);
     labelT -= dt;
     if (labelT < 0 || !settled) {
       labelT = 0.25;
@@ -1925,6 +2609,7 @@ export function create(api) {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       drawCartel(ctx, L);
+      if (cat.on && cat.room === i) drawCat(ctx, L, t);
       if (magritte && magritte.i === i) {
         const a = clamp(magritte.t / 0.6, 0, 1) * clamp((5.5 - magritte.t) / 1, 0, 1);
         ctx.font = `italic 300 ${L.P ? 24 : 30}px ${SERIF}`;
@@ -1984,6 +2669,8 @@ export function create(api) {
   }
   function tap(p) {
     const L = layout(cur);
+    // le chat qu'on touche se tourne vers nous, et ronronne
+    if (catHit(p)) { cat.purr = 2.5; audio.noise({ freq: 110, q: 0.6, dur: 1.4, vel: 0.05, type: 'lowpass', send: 0.2 }); audio.noise({ freq: 160, q: 0.8, dur: 1.2, vel: 0.03, type: 'bandpass', at: 0.15 }); return; }
     if (rooms[cur].tap?.(p.x, p.y, L)) return;
     if (p.x < 52 && cur > 0) goRoom(cur - 1);
     else if (p.x > W - 52 && cur < N - 1) goRoom(cur + 1);

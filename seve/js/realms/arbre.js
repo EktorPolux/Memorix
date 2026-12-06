@@ -1,5 +1,6 @@
 // Sève — L'Arbre-Monde : le carrefour. Un arbre qui pousse vers la lumière, un ciel qui tourne, des fruits qui sont des portes.
 import { TAU, clamp, lerp, smoothstep, rng, glow, drawGlow, hexToRgb, rgba, mixRgb, segDist, easeOutBack, makeCanvas, makeNoise, makeLayer, blit } from '../engine.js';
+import { murmuration } from '../etres.js';
 
 export const mood = {
   root: 146.83, scale: 'majPenta', wave: 'triangle', chord: [0, 7, 12, 16], pad: 0.05, cutoff: 760, lfo: 0.05,
@@ -223,6 +224,7 @@ export function create(api, meta, opts = {}) {
   const q = engine.quality;
   let W = api.W, H = api.H;
   let S = 1, rootX = 0, groundY = 0;
+  const flock = murmuration(engine.coarse); // de temps en temps, des étourneaux dansent au-dessus des collines
 
   const portrait = H > W * 1.1;
   const ck = `${secrets.seed}|${portrait}|${q < 0.8}`;
@@ -585,6 +587,8 @@ export function create(api, meta, opts = {}) {
     }
     const ph = state === 'seed' ? 0.755 : phase();
     const night = nightness(ph);
+    // les étourneaux dansent de jour et au crépuscule, plus bas dans le ciel quand il ne reste que la lueur de l'horizon
+    flock.update(dt, t, { W, H, top: H * (0.07 + 0.22 * night), bottom: groundY - H * (0.24 - 0.05 * night), can: state === 'live' && night < 0.7 });
     wind = 0.012 * Math.sin(t * 0.37) + 0.009 * Math.sin(t * 0.83 + 1.3) + noise.n2(t * 0.08, 4.2) * 0.022;
     if (input.inside && state === 'live') {
       const c = tree.crown;
@@ -746,6 +750,7 @@ export function create(api, meta, opts = {}) {
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * 0.12, s.y - s.vy * 0.12); ctx.stroke();
     }
+    flock.draw(ctx, t, { W, H, color: rgba(mixRgb(mixRgb(top, bot, 0.3), [3, 2, 9], 0.78), 0.88) });
 
     const horizonTint = mixRgb(bot, [6, 5, 14], 0.55);
     drawHill(ctx, hills[0], groundY - H * 0.16, H * 0.07, rgba(mixRgb(horizonTint, bot, 0.25)), -0.012);

@@ -1,6 +1,7 @@
 // Sève — Les Aurores : le vent du Soleil glisse sur le champ de la Terre ; quelques particules
 // spiralent jusqu'aux pôles, et l'oxygène se met à chanter en vert.
 import { TAU, clamp, lerp, smoothstep, glow, drawGlow, rgba, makeCanvas, makeNoise, rng, makeLayer, blit } from '../engine.js';
+import { rennes } from '../etres.js';
 
 export const mood = {
   root: 110, scale: 'lydian', wave: 'sine', chord: [0, 7, 11, 16], pad: 0.05, cutoff: 900, lfo: 0.03,
@@ -13,6 +14,7 @@ const LUT_N = 230; // profil vertical d'un rideau, de d = −0,6 (sous la lisiè
 
 export function create(api) {
   const { audio, secrets, input, engine } = api;
+  const herd = rennes(); // parfois, des rennes traversent le lac gelé
   const noise = makeNoise(73);
   const R = rng(1859);
   const q = engine.quality;
@@ -162,6 +164,7 @@ export function create(api) {
   for (let i = 0; i < 80; i++) windParts.push({ x: R(), y: R(), sp: 0.15 + R() * 0.2 });
 
   function update(dt, t) {
+    herd.update(dt, t, { W, H, horizon, sc: clamp(Math.min(W, H) / 800, 0.6, 1.3) });
     // les sous-orages : le ciel se déchire, danse, puis s'apaise
     nextSub -= dt;
     if (nextSub <= 0) {
@@ -261,6 +264,7 @@ export function create(api) {
       ctx.restore();
     }
     ctx.restore();
+    herd.draw(ctx, t, { color: '#03070f' });
     // la fenêtre de la cabane, sa fumée, la neige
     const cb = land.cabin;
     ctx.globalCompositeOperation = 'lighter';

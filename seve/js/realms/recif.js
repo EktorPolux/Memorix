@@ -2,6 +2,7 @@
 // Chaque corail est une colonie de plusieurs arbres de Collatz nés du même pied, certains en miroir : une lyre,
 // une gorgone en éventail, un cœur, des herbes, une harpe. Autour, six espèces de méduses qui ont chacune leur nage.
 import { TAU, clamp, lerp, glow, drawGlow, rgba, mixRgb, hexToRgb, makeNoise, hslToRgb, angleDiff, rng, makeCanvas } from '../engine.js';
+import { raie, banc } from '../etres.js';
 
 export const mood = {
   root: 82.41, scale: 'minPenta', wave: 'sine', chord: [0, 7, 12, 15], pad: 0.055, cutoff: 520, lfo: 0.025, droneOct: 1,
@@ -82,6 +83,7 @@ const ORDER = ['aurelia', 'chrysaora', 'cteno', 'olindias', 'aequorea', 'atolla'
 
 export function create(api) {
   const { audio, secrets, input, engine } = api;
+  const manta = raie(), school = banc(engine.coarse); // ceux qui passent au loin, dans le bleu
   const noise = makeNoise(29);
   const q = engine.quality;
   const R = rng(2718);
@@ -243,6 +245,8 @@ export function create(api) {
   }
 
   function update(dt, t) {
+    manta.update(dt, t, { W, H });
+    school.update(dt, t, { W, H });
     if (coralDirty) {
       coralDirty = false;
       for (const c of colonies) paintColony(c, t);
@@ -329,6 +333,10 @@ export function create(api) {
       ctx.beginPath(); ctx.moveTo(x - 20, 0); ctx.lineTo(x + 40, 0); ctx.lineTo(x + 220, H * 0.85); ctx.lineTo(x + 90, H * 0.85); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+
+    // très loin, une raie manta ; plus près, un banc qui scintille
+    manta.draw(ctx, t, { color: rgba(mixRgb(top, [2, 6, 14], 0.5), 0.75), belly: 'rgba(190,220,245,0.05)' });
+    school.draw(ctx, t, { color: rgba(mixRgb([120, 160, 190], [36, 66, 96], night), 0.55), flash: `rgba(225,242,255,${0.45 + 0.4 * day})` });
 
     // fond de sable, et les rochers où s'accrochent les colonies
     ctx.fillStyle = rgba(mixRgb([6, 12, 18], [16, 30, 40], day));

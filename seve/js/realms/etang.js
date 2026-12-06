@@ -1,5 +1,6 @@
 // Sève — L'Étang au Crépuscule : l'équation des ondes, un fond qui se tord sous elles, et des carpes curieuses.
 import { TAU, clamp, lerp, angleDiff, glow, drawGlow, rgba, mixRgb, hexToRgb, makeCanvas, makeNoise } from '../engine.js';
+import { libellules } from '../etres.js';
 
 export const mood = {
   root: 146.83, scale: 'minPenta', wave: 'triangle', chord: [0, 7, 10, 15], pad: 0.045, cutoff: 700, lfo: 0.04,
@@ -19,6 +20,7 @@ const KOI = [
 
 export function create(api) {
   const { audio, secrets, input, engine } = api;
+  const odonates = libellules(); // de passage, les jours de beau temps
   const noise = makeNoise(53);
   const q = engine.quality;
   let W = api.W, H = api.H;
@@ -196,6 +198,7 @@ export function create(api) {
       f.y += noise.n3(f.x * 0.003 + 30, f.y * 0.003, t * 0.1 + f.sd) * 30 * dt;
       if (f.x < 0) f.x = W; if (f.x > W) f.x = 0; if (f.y < 0) f.y = H; if (f.y > H) f.y = 0;
     }
+    odonates.update(dt, t, { W, H, sc: clamp(Math.min(W, H) / 800, 0.6, 1.3), pads, can: night < 0.62 && rain <= 0, px: input.inside ? input.x : null, py: input.inside ? input.y : null });
     this.night = night;
   }
 
@@ -267,6 +270,7 @@ export function create(api) {
       for (let k = 0; k < 70; k++) { const x = (k * 137.1 + t * 600) % (W + 40) - 20, y = (k * 97.7 + t * 900) % (H + 40) - 20; ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 14); }
       ctx.stroke();
     }
+    odonates.draw(ctx, t, { sc: clamp(Math.min(W, H) / 800, 0.6, 1.3) });
     // lucioles, quand la nuit vient
     ctx.globalCompositeOperation = 'lighter';
     const fl = glow([210, 255, 140], 16);
