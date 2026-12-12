@@ -19,21 +19,47 @@ export function create(api) {
   let roots = [], threads = [], fossils = [], crystals = [], strata = null, dark = null, dctx = null;
   const beads = [], sparks = [];
   let view = { ...HOME }, diving = false, diveT = 0, returning = false;
-  let buf = null, bctx = null, bimg = null, b32 = null, mu = null, bw = 0, bh = 0;
-  let bufView = null, renderRow = 0, renderView = null, maxIt = 160, beat = 0, nextBeat = 2;
+  // trois toiles qui tournent : celle qu'on montre, celle qui s'efface (le fondu), et celle qu'on prépare. Le calcul
+  // se fait dans un tampon à part (muR) : on ne montre jamais une image à moitié calculée.
+  let bufs = [], cur = 0, prev = null, home = null, mu = null, muR = null, bw = 0, bh = 0, renderDur = 0.4, renderClock = 0;
+  // le cœur se compose à part, opaque (le fondu y est exact), puis se pose translucide : il respire avec le battement,
+  // et s'affirme quand on plonge
+  let heartC = null, hgc = null, diveK = 0;
+  // le chemin de la plongée : une image tous les six grossissements environ ; la remontée repasse par elles
+  let trail = [], ret = null;
+  // la remontée : le centre rejoint la vue d'ensemble au rythme de l'échelle (en progression logarithmique), pas d'un
+  // coup — sinon, tout au fond, la vue filerait de côté de plusieurs fois sa largeur
+  const centerAt = sc => {
+    const span = Math.log(HOME.s / ret.s), u = span > 1e-6 ? clamp(Math.log(sc / ret.s) / span, 0, 1) : 1, k = u * u * (3 - 2 * u);
+    return [ret.x + (HOME.x - ret.x) * k, ret.y + (HOME.y - ret.y) * k];
+  };
+  let bufView = null, renderRow = 0, renderView = null, renderIt = 160, beat = 0, nextBeat = 2;
   let seedShown = false, seedT = 0, lanternX = -999, lanternY = -999;
 
   // ——— Le cœur : z ← z² + c, rendu ligne après ligne pour ne jamais bloquer l'image
   function startRender(v) {
     renderView = { ...v };
     renderRow = 0;
+    renderClock = 0;
     const zoom = HOME.s / v.s;
-    maxIt = Math.round(clamp(150 + Math.log2(Math.max(1, zoom)) * 34, 150, 1400));
+    renderIt = Math.round(clamp(150 + Math.log2(Math.max(1, zoom)) * 34, 150, 1400));
+  }
+  // une image calculée pour la vue v couvre-t-elle tout le cœur, à la vue actuelle ?
+  function covers(v) {
+    const r = v.s / view.s, ox = Math.abs(v.x - view.x) / view.s, oy = Math.abs(v.y - view.y) / view.s;
+    return r / 2 - Math.max(ox, oy) >= 0.5;
+  }
+  // où sera la vue quand le calcul s'achèvera (il prend quelques images) : on la calcule d'avance, elle arrive nette
+  function ahead(est) {
+    if (!diving) return { ...view };
+    if (returning) { const rate = ret ? Math.max(10, Math.pow(HOME.s / ret.s, 1 / 3.5)) : 10, sc = Math.min(HOME.s, view.s * Math.pow(rate, est)), [x, y] = ret ? centerAt(sc) : [view.x, view.y]; return { x, y, s: sc }; }
+    const k = Math.exp(-0.9 * est);
+    return { x: DIVE.x + (view.x - DIVE.x) * k, y: DIVE.y + (view.y - DIVE.y) * k, s: view.s * Math.pow(0.55, est) };
   }
   function renderSome(budgetMs) {
     if (!renderView) return;
     const t0 = performance.now();
-    const v = renderView, sc = v.s / bw;
+    const v = renderView, sc = v.s / bw, lim = renderIt, out = muR;
     const LOG2 = Math.log(2);
     while (renderRow < bh && performance.now() - t0 < budgetMs) {
       const y = renderRow, ci = v.y + (y - bh / 2) * sc;
@@ -42,13 +68,30 @@ export function create(api) {
         let zr = 0, zi = 0, it = 0, zr2 = 0, zi2 = 0;
         // la cardioïde et le grand disque sont dans l'ensemble : on les reconnaît sans itérer
         const qx = cr - 0.25, qq = qx * qx + ci * ci;
-        if (qq * (qq + qx) <= 0.25 * ci * ci || (cr + 1) * (cr + 1) + ci * ci <= 0.0625) { mu[y * bw + x] = -1; continue; }
-        while (zr2 + zi2 <= 256 && it < maxIt) { zi = 2 * zr * zi + ci; zr = zr2 - zi2 + cr; zr2 = zr * zr; zi2 = zi * zi; it++; }
-        mu[y * bw + x] = it >= maxIt ? -1 : it + 1 - Math.log(Math.log(Math.sqrt(zr2 + zi2))) / LOG2;
+        if (qq * (qq + qx) <= 0.25 * ci * ci || (cr + 1) * (cr + 1) + ci * ci <= 0.0625) { out[y * bw + x] = -1; continue; }
+        while (zr2 + zi2 <= 256 && it < lim) { zi = 2 * zr * zi + ci; zr = zr2 - zi2 + cr; zr2 = zr * zr; zi2 = zi * zi; it++; }
+        out[y * bw + x] = it >= lim ? -1 : it + 1 - Math.log(Math.log(Math.sqrt(zr2 + zi2))) / LOG2;
       }
       renderRow++;
     }
-    if (renderRow >= bh) { bufView = renderView; renderView = null; paintBuffer(); }
+    if (renderRow >= bh) {
+      // l'image est prête : elle apparaît en fondu par-dessus l'ancienne (plus de saut), qui reste dessous tant que la
+      // nouvelle ne couvre pas tout le cœur
+      const old = bufView ? { c: bufs[cur].c, v: bufView, k: 1 } : null;
+      const next = [0, 1, 2].find(i => i !== cur && (!prev || bufs[i].c !== prev.c));
+      prev = old; cur = next;
+      [mu, muR] = [muR, mu];
+      bufView = renderView; renderView = null;
+      renderDur = renderDur * 0.5 + renderClock * 0.5;
+      paintBuffer();
+      // en descendant, on garde une image de loin en loin : la remontée (rapide) les retraversera
+      if (diving && !returning && (!trail.length || trail[trail.length - 1].v.s / bufView.s > 6)) {
+        const c = makeCanvas(bw, bh); c.getContext('2d').drawImage(bufs[cur].c, 0, 0);
+        trail.push({ c, v: { ...bufView } });
+      }
+      // la vue d'ensemble reste dessous : quand on remonte vite, aucun bord vide
+      if (!home && bufView.s >= HOME.s * 0.999) { const c = makeCanvas(bw, bh); c.getContext('2d').drawImage(bufs[cur].c, 0, 0); home = { c, v: { ...bufView } }; }
+    }
   }
   // Couleur : loin de l'ensemble tout est sombre ; plus un point hésite avant de fuir, plus il brille.
   // La teinte, elle, tourne lentement le long des bandes.
@@ -60,6 +103,7 @@ export function create(api) {
   let palShift = 0;
   function paintBuffer() {
     if (!bufView) return;
+    const b32 = bufs[cur].b32;
     for (let i = 0; i < mu.length; i++) {
       const m = mu[i];
       if (m < 0) { b32[i] = 0xff12060b; continue; }
@@ -67,16 +111,18 @@ export function create(api) {
       const k = (((m * 7 + palShift) | 0) & 1023) * 3;
       b32[i] = (255 << 24) | ((palette[k + 2] * ramp) << 16) | ((palette[k + 1] * ramp) << 8) | (palette[k] * ramp);
     }
-    bctx.putImageData(bimg, 0, 0);
+    bufs[cur].g.putImageData(bufs[cur].img, 0, 0);
   }
 
   // ——— Le monde souterrain : strates, racines, mycélium, fossiles
   function build() {
     hx = W / 2; hy = H * (H > W ? 0.66 : 0.68); hr = Math.min(W, H) * 0.2;
     bw = bh = Math.round(clamp(hr * 1.4, 120, 260) * (q < 0.8 ? 0.8 : 1));
-    buf = makeCanvas(bw, bh); bctx = buf.getContext('2d');
-    bimg = bctx.createImageData(bw, bh); b32 = new Uint32Array(bimg.data.buffer);
-    mu = new Float32Array(bw * bh);
+    bufs = [0, 1, 2].map(() => { const c = makeCanvas(bw, bh), g = c.getContext('2d'), img = g.createImageData(bw, bh); return { c, g, img, b32: new Uint32Array(img.data.buffer) }; });
+    cur = 0; prev = null; home = null;
+    const hs = Math.max(8, Math.ceil(hr * 2 * 1.08 * (engine.dpr || 1)));
+    heartC = makeCanvas(hs, hs); hgc = heartC.getContext('2d');
+    mu = new Float32Array(bw * bh); muR = new Float32Array(bw * bh);
     bufView = null;
     startRender(view);
 
@@ -161,21 +207,30 @@ export function create(api) {
     // la plongée : on s'enfonce dans la frontière, de plus en plus près
     if (diving) {
       diveT += dt;
-      const target = returning ? HOME : DIVE;
-      view.x += (target.x - view.x) * Math.min(1, dt * (returning ? 2.5 : 0.9));
-      view.y += (target.y - view.y) * Math.min(1, dt * (returning ? 2.5 : 0.9));
       if (returning) {
-        view.s = Math.min(HOME.s, view.s * Math.pow(30, dt));
-        if (view.s >= HOME.s * 0.999) { diving = false; returning = false; view = { ...HOME }; startRender(view); api.label(''); }
+        if (!ret) ret = { x: view.x, y: view.y, s: view.s };
+        // assez lente pour qu'on voie défiler le chemin, jamais plus de trois secondes et demie
+        view.s = Math.min(HOME.s, view.s * Math.pow(Math.max(10, Math.pow(HOME.s / ret.s, 1 / 3.5)), dt));
+        [view.x, view.y] = centerAt(view.s);
+        if (view.s >= HOME.s * 0.999) { diving = false; returning = false; view = { ...HOME }; trail = []; ret = null; startRender(view); api.label(''); }
       } else {
+        view.x += (DIVE.x - view.x) * Math.min(1, dt * 0.9);
+        view.y += (DIVE.y - view.y) * Math.min(1, dt * 0.9);
         view.s *= Math.pow(0.55, dt);
         api.label(`profondeur ×${formatZoom(HOME.s / view.s)}`);
         if (view.s < 3e-11 || diveT > 70) returning = true;
       }
-      if (!renderView && bufView && bufView.s / view.s > 1.5) startRender(view);
-      if (!renderView && returning && view.s / bufView.s > 1.5) startRender(view);
+      // une nouvelle image ne se calcule qu'une fois le fondu précédent achevé (sinon l'image d'avant reviendrait d'un coup)
+      const free = !renderView && bufView && (!prev || prev.k <= 0);
+      // (avec une marge : l'image calculée déborde d'un tiers la vue prévue, elle couvre le cœur même si la prévision
+      // va un peu trop loin)
+      if (free && !returning && bufView.s / view.s > 1.12) { const v = ahead(renderDur * 1.1); v.s *= 1.3; startRender(v); }
+      if (free && returning && view.s / bufView.s > 1.3) { const v = ahead(renderDur * 1.1); v.s *= 1.3; startRender(v); }
     }
+    if (renderView) renderClock += dt;
     renderSome(diving ? 9 : 6);
+    if (prev) { prev.k = Math.max(0, prev.k - dt / 0.22); if (prev.k <= 0 && covers(bufView)) prev = null; }
+    diveK += ((diving && !returning ? 1 : 0) - diveK) * Math.min(1, dt * 1.5);
     palShift += dt * 40;
     if (engine.frame % 2 === 0) paintBuffer();
     // la lanterne suit la main
@@ -246,14 +301,33 @@ export function create(api) {
     drawGlow(ctx, glow([180, 120, 255], 64), hx, hy, hr * 2.6 * pulse, 0.3 + beat * 0.25);
     ctx.globalCompositeOperation = 'source-over';
     if (bufView) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(hx, hy, hr * pulse, 0, TAU); ctx.clip();
-      const ratio = bufView.s / view.s;
-      const size = hr * 2 * pulse * ratio * 1.05;
-      const offX = ((bufView.x - view.x) / view.s) * hr * 2 * pulse, offY = ((bufView.y - view.y) / view.s) * hr * 2 * pulse;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(buf, hx - size / 2 + offX, hy - size / 2 + offY, size, size);
-      ctx.restore();
+      const hs = heartC.width, sc = hs / (hr * 2 * 1.08), D = hr * 2 * pulse;
+      hgc.setTransform(1, 0, 0, 1, 0, 0);
+      hgc.clearRect(0, 0, hs, hs);
+      hgc.setTransform(sc, 0, 0, sc, hs / 2, hs / 2);
+      hgc.save();
+      hgc.beginPath(); hgc.arc(0, 0, hr * pulse, 0, TAU); hgc.clip();
+      hgc.imageSmoothingEnabled = true;
+      const place = (c, v) => {
+        const size = D * (v.s / view.s), ox = ((v.x - view.x) / view.s) * D, oy = ((v.y - view.y) / view.s) * D;
+        hgc.drawImage(c, -size / 2 + ox, -size / 2 + oy, size, size);
+      };
+      // dessous : la vue d'ensemble (si rien d'autre ne couvre le cœur), puis l'image d'avant ; dessus, la nouvelle
+      hgc.globalAlpha = 1;
+      if (!covers(bufView) && (!prev || !covers(prev.v))) {
+        // rien ne couvre tout le cœur (on remonte vite) : dessous, l'image du chemin la plus fine qui le couvre
+        let under = home;
+        for (let i = trail.length - 1; i >= 0; i--) if (covers(trail[i].v)) { under = trail[i]; break; }
+        if (under) place(under.c, under.v);
+      }
+      if (prev) place(prev.c, prev.v);
+      hgc.globalAlpha = prev ? 1 - prev.k : 1;
+      place(bufs[cur].c, bufView);
+      hgc.globalAlpha = 1;
+      hgc.restore();
+      ctx.globalAlpha = lerp(0.4 + beat * 0.25, 0.88, diveK);
+      ctx.drawImage(heartC, hx - hs / (2 * sc), hy - hs / (2 * sc), hs / sc, hs / sc);
+      ctx.globalAlpha = 1;
     }
     ctx.strokeStyle = `rgba(210,180,255,${0.35 + beat * 0.4})`;
     ctx.lineWidth = 1.5;
@@ -317,7 +391,7 @@ export function create(api) {
   function tap(p) {
     if (seedShown && seedT > 1.5 && Math.hypot(p.x - hx, p.y - (hy - hr * 1.35)) < 40) { finale(); return; }
     if (Math.hypot(p.x - hx, p.y - hy) < hr) {
-      if (!diving) { diving = true; returning = false; diveT = 0; secrets.find('coeur'); [0, 3, 7, 10].forEach((d, i) => audio.note(d, { type: 'bell', vel: 0.1, at: i * 0.15, dur: 3 })); }
+      if (!diving) { diving = true; returning = false; ret = null; diveT = 0; secrets.find('coeur'); [0, 3, 7, 10].forEach((d, i) => audio.note(d, { type: 'bell', vel: 0.1, at: i * 0.15, dur: 3 })); }
       else returning = true;
       return;
     }

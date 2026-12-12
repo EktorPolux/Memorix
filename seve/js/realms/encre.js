@@ -1,7 +1,15 @@
 // Sève — La Mer d'Encre : le suminagashi, « l'encre qui flotte ». Une goutte posée sur l'eau repousse toutes les autres
 // en anneaux ; un trait de doigt les peigne, comme les marbreurs turcs de l'ebru. Rien n'est une image : chaque goutte est
 // un contour, déformé point par point par les transformations exactes du marbrage mathématique (Jaffer, Lu et al., 2012),
-// subdivisé là où il s'étire. L'encre reste nette à toutes les échelles.
+// subdivisé là où il se courbe. L'encre reste nette à toutes les échelles.
+//
+// Le budget : un contour ne garde que les points qui servent (là où il tourne), et une goutte cachée ou poussée hors de
+// la cuve s'en va sans que rien ne change à l'écran. Quand il y a vraiment trop d'encre, les plus vieilles gouttes ne
+// disparaissent plus : elles descendent dans « la mémoire de l'eau », une image à demi-résolution que chaque goutte et
+// chaque trait déforment exactement comme les contours. On n'y redessine pas l'image à chaque geste (elle se brouillerait
+// d'interpolation en interpolation) : on garde l'image d'origine et, pour chaque pixel, l'endroit d'où vient ce qu'il
+// montre — une carte des déplacements, composée geste après geste par la transformation inverse. L'encre ancienne
+// s'adoucit à peine, elle reste, et le coût ne grandit plus.
 import { TAU, clamp, glow, drawGlow, makeLayer, blit, makeCanvas, rgba, mixRgb, makeNoise } from '../engine.js';
 import { koi } from '../etres.js';
 
@@ -34,14 +42,18 @@ export function create(api) {
   const ripples = [], specks = [];
   let inkIdx = 0, holdDrop = null, stroke = null, printFx = null, comb = 0;
   let ringAt = null, ringCount = 0, total = 0, lastWater = true, idleDrop = 0;
-  // un budget de points : au-delà, on simplifie les contours (invisiblement), puis les plus vieilles gouttes s'en vont
+  // un budget de points ; la précision : un contour suit sa vraie courbe à EPS pixel près (dix fois moins hors de l'écran)
   const small = engine.coarse || q < 0.8;
-  const BUDGET = small ? 12000 : 20000, MAXE = small ? 6.5 : 5, MINE = 0.9;
+  const BUDGET = small ? 10000 : 16000, EPS = small ? 0.4 : 0.3, MAXL = small ? 56 : 44, MINE = 0.9;
   // pendant un geste, l'encre se peint en demi-résolution (quatre fois moins de pixels) ; dès que le doigt se lève,
   // elle redevient parfaitement nette
   let low = null, active = 0, lowShown = false;
   let pend = null;
   const baseR = () => clamp(Math.min(W, H) * 0.05, 18, 44);
+  // la mémoire de l'eau : { c, g, w, h, s (pixels par pixel CSS), img, A (ce qu'elle montre), S (l'image d'origine),
+  // U, V (pour chaque pixel, d'où vient ce qu'il montre, en pixels de S), U2, V2 (brouillons), box (à recopier) }
+  let mem = null;
+  const combQ = [];
 
   // ——— La barre : les encres, l'eau claire, le peigne, et le papier pour un tirage
   const bar = document.createElement('div');
@@ -76,11 +88,14 @@ export function create(api) {
   const offscreen = (x, y) => x < -80 || x > W + 80 || y < -80 || y > H + 80;
   let cap = 0;
   function subdivide(ax, ay, tax, tay, bx, by, tbx, tby, out, map, depth) {
-    const tol = offscreen(tax, tay) && offscreen(tbx, tby) ? MAXE * 10 : MAXE;
-    if (depth > 6 || out.length > cap || Math.abs(tbx - tax) + Math.abs(tby - tay) <= tol) return;
+    if (depth > 7 || out.length > cap) return;
     const mx = (ax + bx) / 2, my = (ay + by) / 2;
     map(mx, my, tmp);
     const tmx = tmp[0], tmy = tmp[1];
+    // on coupe en deux si l'image du milieu s'écarte de la corde (la courbe se plie là), ou si le segment est très long
+    const ex = tmx - (tax + tbx) / 2, ey = tmy - (tay + tby) / 2, off = offscreen(tax, tay) && offscreen(tbx, tby) && offscreen(tmx, tmy);
+    const e = off ? EPS * 10 : EPS, L = Math.abs(tbx - tax) + Math.abs(tby - tay);
+    if (ex * ex + ey * ey <= e * e && L <= (off ? MAXL * 10 : MAXL)) return;
     subdivide(ax, ay, tax, tay, mx, my, tmx, tmy, out, map, depth + 1);
     out.push(tmx, tmy);
     subdivide(mx, my, tmx, tmy, bx, by, tbx, tby, out, map, depth + 1);
@@ -109,7 +124,36 @@ export function create(api) {
       if (Math.abs(x - lx) + Math.abs(y - ly) > tol) res.push(x, y);
     }
     d.pts = res.length >= 6 ? res : out;
+    if (d.pts.length > (d.lean || 0) * 1.5 + 120) { dp(d, EPS * 0.8); d.lean = d.pts.length; }
     bound(d);
+  }
+  // Douglas–Peucker sur un contour fermé : on ne garde que les points qui s'écartent de plus d'eps de la corde (dix fois
+  // plus hors de l'écran). Les longues courbes douces perdent leurs points superflus ; les pointes fines restent.
+  function dp(d, eps) {
+    const p = d.pts, n = p.length >> 1;
+    if (n < 12) return;
+    let far = 0, fd = -1;
+    for (let i = 1; i < n; i++) { const dx = p[2 * i] - p[0], dy = p[2 * i + 1] - p[1], dd = dx * dx + dy * dy; if (dd > fd) { fd = dd; far = i; } }
+    const mark = new Uint8Array(n), stack = [0, far, far, n];
+    mark[0] = 1; mark[far] = 1;
+    while (stack.length) {
+      const b = stack.pop(), a = stack.pop();
+      if (b - a < 2) continue;
+      const bi = b % n, ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * bi], by = p[2 * bi + 1], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      let best = -1, bd = -1;
+      for (let i = a + 1; i < b; i++) {
+        const px = p[2 * i] - ax, py = p[2 * i + 1] - ay;
+        let t = L2 > 1e-9 ? (px * dx + py * dy) / L2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = px - t * dx, qy = py - t * dy, dd = qx * qx + qy * qy;
+        if (dd > bd) { bd = dd; best = i; }
+      }
+      const e = offscreen(ax, ay) && offscreen(bx, by) && offscreen(p[2 * best], p[2 * best + 1]) ? eps * 10 : eps;
+      if (bd > e * e) { mark[best] = 1; stack.push(a, best, best, b); }
+    }
+    const res = [];
+    for (let i = 0; i < n; i++) if (mark[i]) res.push(p[2 * i], p[2 * i + 1]);
+    if (res.length >= 6) d.pts = res;
   }
   function bound(d) {
     const p = d.pts;
@@ -130,6 +174,40 @@ export function create(api) {
     };
     for (const d of drops) if (d !== except) warp(d, map);
     for (const s of specks) { map(s.x, s.y, tmp); s.x = tmp[0]; s.y = tmp[1]; }
+    if (mem) memDrop(cx, cy, R2);
+  }
+  // l'inverse : z ← c + (z − c)·√(1 − r²/|z − c|²) ; sous la nouvelle goutte, rien ne se voit. La poussée porte loin
+  // (elle décroît comme r²/2d) : toute l'image bouge.
+  function memDrop(cx, cy, R2) {
+    const { w, h, s, M, S, U, V, U2, V2, A } = mem, uM = w - 1.001, vM = h - 1.001;
+    // en pixels de la mémoire : le centre, et l'aire de la goutte
+    const qx = (cx + M) * s - 0.5, qy = (cy + M) * s - 0.5, Q2 = R2 * s * s;
+    for (let j = 0, o = 0; j < h; j++) {
+      const dy = j - qy, dy2 = dy * dy;
+      for (let i = 0; i < w; i++, o++) {
+        const dx = i - qx, r2 = dx * dx + dy2;
+        let u, v;
+        if (r2 <= Q2) { u = qx; v = qy; } else { const k = Math.sqrt(1 - Q2 / r2); u = qx + dx * k; v = qy + dy * k; }
+        u = u < 0 ? 0 : u > uM ? uM : u; v = v < 0 ? 0 : v > vM ? vM : v;
+        let ui = u | 0, vi = v | 0, fu = u - ui, fv = v - vi, k = vi * w + ui;
+        let a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+        const u00 = U[k], u10 = U[k + 1], u01 = U[k + w], u11 = U[k + w + 1];
+        if (u00 < -1e4 || u10 < -1e4 || u01 < -1e4 || u11 < -1e4) { U2[o] = -1e5; V2[o] = 0; A[o] = waterAt(mem, i, j); continue; }
+        const su = u00 * a + u10 * b + u01 * c + u11 * d, sv = V[k] * a + V[k + 1] * b + V[k + w] * c + V[k + w + 1] * d;
+        U2[o] = su; V2[o] = sv;
+        u = su < 0 ? 0 : su > uM ? uM : su; v = sv < 0 ? 0 : sv > vM ? vM : sv;
+        ui = u | 0; vi = v | 0; fu = u - ui; fv = v - vi; k = vi * w + ui;
+        a = (1 - fu) * (1 - fv); b = fu * (1 - fv); c = (1 - fu) * fv; d = fu * fv;
+        const p00 = S[k], p10 = S[k + 1], p01 = S[k + w], p11 = S[k + w + 1];
+        const r = (p00 & 255) * a + (p10 & 255) * b + (p01 & 255) * c + (p11 & 255) * d;
+        const g = ((p00 >> 8) & 255) * a + ((p10 >> 8) & 255) * b + ((p01 >> 8) & 255) * c + ((p11 >> 8) & 255) * d;
+        const bl = ((p00 >> 16) & 255) * a + ((p10 >> 16) & 255) * b + ((p01 >> 16) & 255) * c + ((p11 >> 16) & 255) * d;
+        A[o] = 0xff000000 | (bl << 16) | (g << 8) | r;
+      }
+    }
+    // la carte neuve devient la carte (on échange les tableaux, rien à recopier)
+    mem.U = U2; mem.V = V2; mem.U2 = U; mem.V2 = V;
+    mem.box = [0, 0, w, h];
   }
   // le trait : une poussée le long du doigt, qui s'efface en s'éloignant de lui
   function pushStroke(x0, y0, x1, y1, z, sg) {
@@ -148,6 +226,47 @@ export function create(api) {
       warp(d, map);
     }
     for (const s of specks) { map(s.x, s.y, tmp); s.x = tmp[0]; s.y = tmp[1]; }
+    if (mem) memStroke(x0, y0, ux, uy, L, z, s2, bx0, by0, bx1, by1);
+  }
+  // le trait sur la mémoire. L'inverse d'une poussée douce : deux pas de point fixe (la poussée est bornée, ils
+  // convergent vite). Là où la poussée est presque nulle (moins de trois centièmes de pixel), rien ne change : on passe.
+  function memStroke(x0, y0, ux, uy, L, z, s2, bx0, by0, bx1, by1) {
+    const { w, h, s, M, S, U, V, U2, V2, A } = mem, mo = M * s;
+    const i0 = Math.max(0, Math.floor((bx0 + M) * s)), i1 = Math.min(w, Math.ceil((bx1 + M) * s)), j0 = Math.max(0, Math.floor((by0 + M) * s)), j1 = Math.min(h, Math.ceil((by1 + M) * s));
+    if (i1 <= i0 || j1 <= j0) return;
+    const is = 1 / s, uM = w - 1.001, vM = h - 1.001, tiny = 0.03 * is, za = Math.abs(z), is2 = 1 / s2;
+    for (let j = j0; j < j1; j++) {
+      const y = (j + 0.5) * is - M;
+      for (let i = i0, o = j * w + i0; i < i1; i++, o++) {
+        const x = (i + 0.5) * is - M;
+        let px = x - x0, py = y - y0, al = px * ux + py * uy, pe = -px * uy + py * ux, ea = al < 0 ? al : al > L ? al - L : 0;
+        let f = Math.exp(-(pe * pe + ea * ea) * is2);
+        if (za * f < tiny) { U2[o] = U[o]; V2[o] = V[o]; continue; }
+        let qx = x - ux * z * f, qy = y - uy * z * f;
+        px = qx - x0; py = qy - y0; al = px * ux + py * uy; pe = -px * uy + py * ux; ea = al < 0 ? al : al > L ? al - L : 0;
+        f = Math.exp(-(pe * pe + ea * ea) * is2);
+        qx = x - ux * z * f; qy = y - uy * z * f;
+        let u = qx * s + mo - 0.5, v = qy * s + mo - 0.5;
+        if (u < 0 || u > uM || v < 0 || v > vM) { U2[o] = -1e5; V2[o] = 0; A[o] = waterAt(mem, i, j); continue; }
+        let ui = u | 0, vi = v | 0, fu = u - ui, fv = v - vi, k = vi * w + ui;
+        let a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+        const u00 = U[k], u10 = U[k + 1], u01 = U[k + w], u11 = U[k + w + 1];
+        if (u00 < -1e4 || u10 < -1e4 || u01 < -1e4 || u11 < -1e4) { U2[o] = -1e5; V2[o] = 0; A[o] = waterAt(mem, i, j); continue; }
+        const su = u00 * a + u10 * b + u01 * c + u11 * d, sv = V[k] * a + V[k + 1] * b + V[k + w] * c + V[k + w + 1] * d;
+        U2[o] = su; V2[o] = sv;
+        u = su < 0 ? 0 : su > uM ? uM : su; v = sv < 0 ? 0 : sv > vM ? vM : sv;
+        ui = u | 0; vi = v | 0; fu = u - ui; fv = v - vi; k = vi * w + ui;
+        a = (1 - fu) * (1 - fv); b = fu * (1 - fv); c = (1 - fu) * fv; d = fu * fv;
+        const p00 = S[k], p10 = S[k + 1], p01 = S[k + w], p11 = S[k + w + 1];
+        const r = (p00 & 255) * a + (p10 & 255) * b + (p01 & 255) * c + (p11 & 255) * d;
+        const g = ((p00 >> 8) & 255) * a + ((p10 >> 8) & 255) * b + ((p01 >> 8) & 255) * c + ((p11 >> 8) & 255) * d;
+        const bl = ((p00 >> 16) & 255) * a + ((p10 >> 16) & 255) * b + ((p01 >> 16) & 255) * c + ((p11 >> 16) & 255) * d;
+        A[o] = 0xff000000 | (bl << 16) | (g << 8) | r;
+      }
+    }
+    for (let j = j0; j < j1; j++) { const q0 = j * w + i0, q1 = j * w + i1; U.set(U2.subarray(q0, q1), q0); V.set(V2.subarray(q0, q1), q0); }
+    const bb = mem.box;
+    mem.box = bb ? [Math.min(bb[0], i0), Math.min(bb[1], j0), Math.max(bb[2], i1), Math.max(bb[3], j1)] : [i0, j0, i1, j1];
   }
   function circle(cx, cy, R) {
     const n = clamp(Math.round(R * 1.1), 24, 200), pts = [];
@@ -167,22 +286,55 @@ export function create(api) {
     dirty = true;
     return d;
   }
-  // trop de points : d'abord on simplifie (des points plus proches qu'un pixel n'apportent rien), puis les plus vieilles
-  // gouttes, repoussées au loin, s'en vont
+  // trop de points : d'abord ce qui ne se voit pas (gouttes poussées hors de la cuve, ou cachées sous une goutte qui la
+  // couvre tout entière) s'en va ; puis les plus vieilles gouttes descendent dans la mémoire de l'eau
   const count = () => { let n = 0; for (const d of drops) n += d.pts.length / 2; return n; };
-  function simplify(d, tol) {
-    const p = d.pts, res = [p[0], p[1]];
-    for (let i = 2; i < p.length; i += 2) {
-      const lx = res[res.length - 2], ly = res[res.length - 1], x = p[i], y = p[i + 1];
-      if (Math.abs(x - lx) + Math.abs(y - ly) > (offscreen(x, y) ? tol * 10 : tol)) res.push(x, y);
+  // un contour qui entoure tout l'écran sans le traverser : il le couvre tout entier
+  function covers(d) {
+    const p = d.pts, n = p.length >> 1, x0 = -2, y0 = -2, x1 = W + 2, y1 = H + 2;
+    let ax = p[2 * n - 2], ay = p[2 * n - 1], inside = false;
+    const cx = W / 2, cy = H / 2;
+    for (let i = 0; i < n; i++) {
+      const bx = p[2 * i], by = p[2 * i + 1];
+      if (!((ax < x0 && bx < x0) || (ax > x1 && bx > x1) || (ay < y0 && by < y0) || (ay > y1 && by > y1))) {
+        // le segment passe peut-être sur l'écran : on le découpe par le rectangle (Liang–Barsky)
+        let t0 = 0, t1 = 1;
+        const dx = bx - ax, dy = by - ay, P = [-dx, dx, -dy, dy], Q = [ax - x0, x1 - ax, ay - y0, y1 - ay];
+        let hit = true;
+        for (let k = 0; k < 4; k++) {
+          if (P[k] === 0) { if (Q[k] < 0) { hit = false; break; } }
+          else { const r = Q[k] / P[k]; if (P[k] < 0) { if (r > t1) { hit = false; break; } if (r > t0) t0 = r; } else { if (r < t0) { hit = false; break; } if (r < t1) t1 = r; } }
+        }
+        if (hit) return false;
+      }
+      if ((ay > cy) !== (by > cy) && cx < ax + ((cy - ay) * (bx - ax)) / (by - ay)) inside = !inside;
+      ax = bx; ay = by;
     }
-    if (res.length >= 6) d.pts = res;
+    return inside;
   }
-
+  function cleanup() {
+    const m = 40;
+    let top = -1;
+    for (let k = drops.length - 1; k >= 0; k--) {
+      const d = drops[k], b = d.bb;
+      if (!b || d === holdDrop?.d) continue;
+      if (b[2] < -m || b[0] > W + m || b[3] < -m || b[1] > H + m) { d.gone = true; continue; }
+      if (b[0] < -m && b[1] < -m && b[2] > W + m && b[3] > H + m && covers(d)) { top = k; break; }
+    }
+    if (top >= 0) {
+      // tout ce qui est dessous est caché : on l'oublie, et la goutte qui couvre tout devient un simple fond
+      for (let k = 0; k < top; k++) drops[k].gone = true;
+      const M = 120;
+      drops[top].pts = [-M, -M, W + M, -M, W + M, H + M, -M, H + M];
+      drops[top].lean = 0;
+      bound(drops[top]);
+    }
+    for (let k = drops.length - 1; k >= 0; k--) if (drops[k].gone) drops.splice(k, 1);
+  }
   function trim() {
-    let n = count(), tol = MINE;
-    while (n > BUDGET && tol < 5) { tol *= 1.7; for (const d of drops) simplify(d, tol); n = count(); }
-    while (n > BUDGET && drops.length > 4) n -= drops.shift().pts.length / 2;
+    if (count() <= BUDGET) return;
+    cleanup();
+    if (count() > BUDGET) memBake();
   }
 
   // ——— Gestes
@@ -204,24 +356,42 @@ export function create(api) {
   }
   function doComb() {
     // le peigne de l'ebru : des pointes parallèles traversent toute la cuve, une fois dans un sens, puis dans l'autre
+    if (combQ.length) return;
     const n = W < 560 ? 6 : 8, dir = comb % 2, z = Math.min(W, H) * 0.13;
     for (let k = 0; k < n; k++) {
       const f = (k + 0.5) / n, s = k % 2 ? -1 : 1;
-      if (dir) { const x = W * f; pushStroke(x, s > 0 ? -80 : H + 80, x, s > 0 ? H + 80 : -80, z, (W / n) * 0.34); }
-      else { const y = H * f; pushStroke(s > 0 ? -80 : W + 80, y, s > 0 ? W + 80 : -80, y, z, (H / n) * 0.34); }
+      if (dir) { const x = W * f; combQ.push([x, s > 0 ? -80 : H + 80, x, s > 0 ? H + 80 : -80, z, (W / n) * 0.34]); }
+      else { const y = H * f; combQ.push([s > 0 ? -80 : W + 80, y, s > 0 ? W + 80 : -80, y, z, (H / n) * 0.34]); }
     }
     comb++;
-    dirty = true;
-    trim();
     audio.noise({ freq: 900, q: 0.6, dur: 1.2, vel: 0.05, type: 'bandpass', sweep: 0.6 });
     if (comb >= 2 && total >= 8) secrets.find('ebru');
   }
+  // la mémoire sur le papier : chaque pixel prend la teinte de papier des deux encres dont il est le plus proche, mêlées
+  // selon leur distance (l'eau devient le papier) — les bords restent doux, sans grain
+  function paperOf(m) {
+    const c = makeCanvas(m.w, m.h), g = c.getContext('2d'), im = g.createImageData(m.w, m.h), out = new Uint32Array(im.data.buffer);
+    const from = [[11, 16, 32], [4, 6, 13], ...INKS.map(k => k.c)], to = [PAPER, PAPER, ...INKS.map(k => mixRgb(k.paper, k.c.map(v => v * 0.25), 0.15))];
+    for (let i = 0; i < m.A.length; i++) {
+      const p = m.A[i], r = p & 255, gg = (p >> 8) & 255, b = (p >> 16) & 255;
+      let k1 = 0, d1 = 1e9, k2 = 0, d2 = 1e9;
+      for (let k = 0; k < from.length; k++) {
+        const f = from[k], dr = r - f[0], dg = gg - f[1], db = b - f[2], dd = dr * dr + dg * dg + db * db;
+        if (dd < d1) { k2 = k1; d2 = d1; k1 = k; d1 = dd; } else if (dd < d2) { k2 = k; d2 = dd; }
+      }
+      const a = Math.sqrt(d1), t = a / (a + Math.sqrt(d2) + 1e-6), A1 = to[k1], A2 = to[k2];
+      out[i] = 0xff000000 | (Math.round(A1[2] + (A2[2] - A1[2]) * t) << 16) | (Math.round(A1[1] + (A2[1] - A1[1]) * t) << 8) | Math.round(A1[0] + (A2[0] - A1[0]) * t);
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  }
   function doPrint() {
-    if (printFx || !drops.length) return;
+    if (printFx || (!drops.length && !mem)) return;
     // le tirage : une feuille se pose, boit l'encre, et se relève avec le motif, à l'endroit où il était
     const c = makeCanvas(Math.round(W), Math.round(H)), g = c.getContext('2d');
     g.fillStyle = rgba(PAPER);
     g.fillRect(0, 0, W, H);
+    if (mem) { memFlush(); g.imageSmoothingEnabled = true; g.drawImage(paperOf(mem), -mem.M, -mem.M, W + 2 * mem.M, H + 2 * mem.M); }
     for (const d of drops) {
       g.fillStyle = rgba(d.ink < 0 ? PAPER : mixRgb(INKS[d.ink].paper, d.c.map(v => v * 0.25), 0.15));
       g.beginPath();
@@ -270,6 +440,13 @@ export function create(api) {
     const sx = w / (W || w), sy = h / (H || h);
     if (sx !== 1 || sy !== 1) for (const d of drops) for (let i = 0; i < d.pts.length; i += 2) { d.pts[i] *= sx; d.pts[i + 1] *= sy; }
     W = w; H = h;
+    if (mem && (sx !== 1 || sy !== 1)) {
+      memFlush();
+      const old = mem.c;
+      mem = memNew();
+      mem.g.save(); mem.g.setTransform(1, 0, 0, 1, 0, 0); mem.g.imageSmoothingEnabled = true; mem.g.drawImage(old, 0, 0, mem.w, mem.h); mem.g.restore();
+      memRead(mem);
+    }
     dirty = true;
     if (!specks.length) for (let i = 0; i < 26; i++) specks.push({ x: Math.random() * W, y: Math.random() * H, s: 0.6 + Math.random() * 1.4, ph: Math.random() * TAU });
   }
@@ -277,7 +454,7 @@ export function create(api) {
 
   // la mer se souvient de ses encres (contours simplifiés), sinon elle commence par une ronde d'anneaux
   const saved = api.memory?.get('encre');
-  if (saved && Array.isArray(saved.d) && saved.d.length) {
+  if (saved && Array.isArray(saved.d) && (saved.d.length || saved.m)) {
     for (const s of saved.d) {
       if (!Array.isArray(s.p) || s.p.length < 6) continue;
       const pts = s.p.map((v, i) => (i % 2 ? v * H : v * W));
@@ -286,6 +463,12 @@ export function create(api) {
       drops.push(d);
     }
     total = saved.n | 0;
+    if (typeof saved.m === 'string' && saved.m.startsWith('data:image/')) {
+      mem = memNew();
+      const im = new Image(), m0 = mem;
+      im.onload = () => { if (mem !== m0) return; mem.g.save(); mem.g.setTransform(1, 0, 0, 1, 0, 0); mem.g.drawImage(im, 0, 0, mem.w, mem.h); mem.g.restore(); memRead(mem); dirty = true; };
+      im.src = saved.m;
+    }
   } else {
     // une mer déjà rêvée : un grand rond d'anneaux, quatre plus petits, puis deux traits de doigt qui les étirent en volutes
     const R = baseR(), sets = [[0.5, 0.45, 13, 0, 1], [0.2, 0.28, 7, 3, 1], [0.8, 0.3, 7, 2, 4], [0.24, 0.72, 6, 4, 0], [0.78, 0.7, 7, 5, 1]];
@@ -294,16 +477,79 @@ export function create(api) {
     pushStroke(W * 0.66, H + 40, W * 0.38, -40, Math.min(W, H) * 0.1, Math.min(W, H) * 0.1);
   }
   function save() {
-    // au plus quelques milliers de points : on garde un point sur k, en proportion de l'écran
+    // au plus quelques milliers de points : chaque contour est simplifié (à un pixel près), puis, s'il le faut encore,
+    // on ne garde qu'un point sur k
+    const lean = drops.map(d => { const c = { pts: d.pts.slice() }; dp(c, 0.8); return c.pts; });
     let n = 0;
-    for (const d of drops) n += d.pts.length / 2;
-    const step = Math.max(1, Math.ceil(n / 5000)), out = [];
-    for (const d of drops) {
+    for (const p of lean) n += p.length / 2;
+    const step = Math.max(1, Math.ceil(n / 7000)), out = [];
+    lean.forEach((q, k) => {
       const p = [];
-      for (let i = 0; i < d.pts.length; i += 2 * step) p.push(Math.round((d.pts[i] / W) * 10000) / 10000, Math.round((d.pts[i + 1] / H) * 10000) / 10000);
-      if (p.length >= 6) out.push({ i: d.ink, p });
+      for (let i = 0; i < q.length; i += 2 * step) p.push(Math.round((q[i] / W) * 10000) / 10000, Math.round((q[i + 1] / H) * 10000) / 10000);
+      if (p.length >= 6) out.push({ i: drops[k].ink, p });
+    });
+    let m = null;
+    if (mem) {
+      memFlush();
+      let url = mem.c.toDataURL('image/webp', 0.8);
+      if (!url.startsWith('data:image/webp')) url = mem.c.toDataURL('image/jpeg', 0.8);
+      if (url.length < 600000) m = url;
     }
-    api.memory?.set('encre', { n: total, d: out });
+    api.memory?.set('encre', { n: total, d: out, m });
+  }
+
+  function water(g) {
+    const bg = g.createRadialGradient(W * 0.5, H * 0.42, Math.min(W, H) * 0.1, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+    bg.addColorStop(0, '#0b1020'); bg.addColorStop(1, '#04060d');
+    return bg;
+  }
+  function fillDrop(g, d, bg) {
+    g.fillStyle = d.ink < 0 ? bg : rgba(d.c);
+    g.beginPath();
+    const p = d.pts;
+    g.moveTo(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+    g.closePath();
+    g.fill();
+  }
+
+  // ——— La mémoire de l'eau
+  function memNew() {
+    const s = small ? 0.5 : 0.45, M = Math.round(Math.max(W, H) * 0.07);
+    const w = Math.max(2, Math.round((W + 2 * M) * s)), h = Math.max(2, Math.round((H + 2 * M) * s));
+    const c = makeCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+    g.setTransform(s, 0, 0, s, M * s, M * s);
+    g.fillStyle = water(g);
+    g.fillRect(-M, -M, W + 2 * M, H + 2 * M);
+    const N = w * h, m = { c, g, w, h, s, M, img: null, A: null, S: new Uint32Array(N), U: new Float32Array(N), V: new Float32Array(N), U2: new Float32Array(N), V2: new Float32Array(N), box: null };
+    memRead(m);
+    return m;
+  }
+  function waterAt(m, i, j) {
+    const x = (i + 0.5) / m.s - m.M - W * 0.5, y = (j + 0.5) / m.s - m.M - H * 0.46, r0 = Math.min(W, H) * 0.1, r1 = Math.max(W, H) * 0.8;
+    const t = clamp((Math.sqrt(x * x + y * y) - r0) / (r1 - r0), 0, 1);
+    return 0xff000000 | (Math.round(32 - 19 * t) << 16) | (Math.round(16 - 10 * t) << 8) | Math.round(11 - 7 * t);
+  }
+  // relire le canevas : ce qu'il montre devient la nouvelle image d'origine, et la carte des déplacements repart de zéro
+  function memRead(m) {
+    m.img = m.g.getImageData(0, 0, m.w, m.h); m.A = new Uint32Array(m.img.data.buffer); m.box = null;
+    m.S.set(m.A);
+    for (let j = 0, k = 0; j < m.h; j++) for (let i = 0; i < m.w; i++, k++) { m.U[k] = i; m.V[k] = j; }
+  }
+  function memFlush() {
+    if (!mem || !mem.box) return;
+    const [i0, j0, i1, j1] = mem.box;
+    mem.g.putImageData(mem.img, 0, 0, i0, j0, i1 - i0, j1 - j0);
+    mem.box = null;
+  }
+  // les plus vieilles gouttes descendent dans la mémoire (jamais les dernières posées), jusqu'aux trois cinquièmes du budget
+  function memBake() {
+    if (!mem) mem = memNew(); else memFlush();
+    const g = mem.g, bg = water(g), goal = BUDGET * 0.6;
+    let n = count(), k = 0;
+    while (k < drops.length - 8 && n > goal && drops[k] !== holdDrop?.d) { fillDrop(g, drops[k], bg); n -= drops[k].pts.length / 2; k++; }
+    drops.splice(0, k);
+    memRead(mem);
   }
 
   function render(half) {
@@ -317,24 +563,23 @@ export function create(api) {
       if (!layer || layer.width !== engine.canvas.width || layer.height !== engine.canvas.height) layer = makeLayer(engine, true);
       g = layer.getContext('2d');
     }
-    const bg = g.createRadialGradient(W * 0.5, H * 0.42, Math.min(W, H) * 0.1, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
-    bg.addColorStop(0, '#0b1020'); bg.addColorStop(1, '#04060d');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
-    for (const d of drops) {
-      if (d.ink < 0) { g.fillStyle = bg; } else g.fillStyle = rgba(d.c);
-      g.beginPath();
-      const p = d.pts;
-      g.moveTo(p[0], p[1]);
-      for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
-      g.closePath();
-      g.fill();
-    }
+    const bg = water(g);
+    if (mem) { memFlush(); g.imageSmoothingEnabled = true; g.drawImage(mem.c, -mem.M, -mem.M, W + 2 * mem.M, H + 2 * mem.M); }
+    else { g.fillStyle = bg; g.fillRect(0, 0, W, H); }
+    for (const d of drops) fillDrop(g, d, bg);
     dirty = false;
   }
 
   let lastLabel = '';
   function update(dt, t) {
+    if (combQ.length) {
+      // les pointes du peigne passent l'une après l'autre
+      const c = combQ.shift();
+      pushStroke(c[0], c[1], c[2], c[3], c[4], c[5]);
+      if (!combQ.length) trim();
+      dirty = true;
+      active = 0.18;
+    }
     carp.update(dt, t, { W, H, ripple: (x, y) => { if (ripples.length < 12) ripples.push({ x, y, r: 3, t: 0 }); } });
     if (pend) {
       // un doigt rapide entraîne moins d'encre qu'un doigt lent : le pas est borné, la courbe reste sage
@@ -371,7 +616,7 @@ export function create(api) {
     } else idleDrop = 2;
     if (printFx) {
       printFx.t += dt;
-      if (!printFx.cleared && printFx.t > 0.7) { printFx.cleared = true; drops.length = 0; ringAt = null; dirty = true; }
+      if (!printFx.cleared && printFx.t > 0.7) { printFx.cleared = true; drops.length = 0; mem = null; ringAt = null; dirty = true; }
       if (printFx.t > 4.4) printFx = null;
     }
     const lb = `${total} goutte${total > 1 ? 's' : ''} · ${inkIdx < 0 ? 'eau claire' : 'encre ' + INKS[inkIdx].name}`;

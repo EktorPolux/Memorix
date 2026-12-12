@@ -395,6 +395,8 @@ export function create(api, meta, opts = {}) {
         case 'leave': s.alpha -= dt * 0.45; if (s.alpha <= 0) spirits.splice(i, 1); break;
         default: break;
       }
+      // à terre, on marche sur le sol (qui monte et descend), pas sur une ligne
+      if (s.state !== 'climb' && s.state !== 'down' && s.state !== 'sit') s.y = soil(s.x) - 2;
       // grimper : le long du tronc, puis de la branche, jusqu'au siège
       if ((s.state === 'climb' || s.state === 'down' || s.state === 'sit') && s.seat) {
         const k = s.state === 'sit' ? 1 : s.climbK, seat = s.seat;
@@ -762,7 +764,7 @@ export function create(api, meta, opts = {}) {
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    drawHill(ctx, hills[2], groundY + 4, H * 0.018, rgba(mixRgb([5, 4, 11], bot, 0.06)), -0.035);
+    drawSoil(ctx, rgba(mixRgb([5, 4, 11], bot, 0.06)));
     ctx.fillStyle = rgba(mixRgb([5, 4, 11], bot, 0.06));
     ctx.fillRect(0, groundY + H * 0.03, W, H);
     if (state !== 'seed') drawRoots(ctx, t, night, mixRgb([5, 4, 11], bot, 0.06));
@@ -899,6 +901,27 @@ export function create(api, meta, opts = {}) {
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  // La surface du sol, au premier plan : la colline la plus proche (avec sa parallaxe), aplanie au pied de l'arbre.
+  // L'herbe, les pousses et les esprits s'y posent — avant, ils suivaient une ligne droite, et là où le sol se creusait,
+  // l'herbe flottait au-dessus de la terre.
+  let soilFoot = 0, soilAt = -1; // la largeur aplanie au pied de l'arbre, recalculée une fois par image
+  function soil(x) {
+    const pts = hills[2], n = pts.length - 1, u = clamp(((x + 40 - parX * -0.035) / (W + 80)) * n, 0, n - 1e-6);
+    const i = u | 0, p = pts[i] + (pts[i + 1] - pts[i]) * (u - i);
+    if (soilAt !== engine.frame) { soilAt = engine.frame; soilFoot = Math.max(rootBase() * 1.7, W * 0.05); }
+    const d = Math.abs(x - rootX) / soilFoot;
+    return groundY + 4 - p * H * 0.018 * 2.2 * (d < 1 ? 0 : d > 1.8 ? 1 : smoothstep(1, 1.8, d));
+  }
+  function drawSoil(ctx, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-4, H);
+    for (let x = -4; x < W + 8; x += 8) ctx.lineTo(x, soil(x));
+    ctx.lineTo(W + 4, soil(W + 4));
+    ctx.lineTo(W + 4, H);
+    ctx.closePath();
+    ctx.fill();
+  }
   function drawHill(ctx, pts, base, amp, color, par) {
     const off = parX * par;
     ctx.fillStyle = color;
@@ -1486,8 +1509,9 @@ export function create(api, meta, opts = {}) {
         const d = (b.x - hand.x) / 70;
         if (Math.abs(d) < 2.5) bend += d * Math.exp(-d * d * 2) * 1.5 * hand.k;
       }
-      ctx.moveTo(b.x, groundY + 8);
-      ctx.quadraticCurveTo(b.x + Math.sin(bend) * b.h * 0.3, groundY - b.h * 0.4, b.x + Math.sin(bend) * b.h, groundY + 6 - Math.cos(bend) * b.h);
+      const gy = soil(b.x);
+      ctx.moveTo(b.x, gy + 4);
+      ctx.quadraticCurveTo(b.x + Math.sin(bend) * b.h * 0.3, gy - 4 - b.h * 0.4, b.x + Math.sin(bend) * b.h, gy + 2 - Math.cos(bend) * b.h);
     }
     ctx.stroke();
   }
@@ -1497,23 +1521,24 @@ export function create(api, meta, opts = {}) {
   function drawSprouts(ctx, t, night) {
     const now = Date.now();
     for (const sp of sprouts) {
+      const g0 = soil(sp.x) - 4; // la pousse sort du sol, là où il est
       const k = easeOutBack(clamp(sp.age / 2.6, 0, 1));
       const m = clamp((now - sp.born) / BLOOM_MS, 0, 1), bloom = smoothstep(0.3, 1, m);
       const h = sp.h * k * (1 + 0.45 * m);
       const sw = Math.sin(t * 1.3 + sp.ph) * 0.08 + sway.fast * 3;
-      const tipX = sp.x + Math.sin(sp.lean + sw) * h, tipY = groundY - Math.cos(sp.lean + sw) * h;
-      const cx = sp.x + sp.curl * h * 0.4, cy = groundY - h * 0.5;
+      const tipX = sp.x + Math.sin(sp.lean + sw) * h, tipY = g0 - Math.cos(sp.lean + sw) * h;
+      const cx = sp.x + sp.curl * h * 0.4, cy = g0 - h * 0.5;
       ctx.strokeStyle = rgba(mixRgb([60, 120, 80], [70, 190, 150], night), 0.95);
       ctx.lineWidth = 1.6 + m * 0.6;
       ctx.beginPath();
-      ctx.moveTo(sp.x, groundY + 4);
+      ctx.moveTo(sp.x, g0 + 4);
       ctx.quadraticCurveTo(cx, cy, tipX, tipY);
       ctx.stroke();
       ctx.fillStyle = rgba(mixRgb([70, 150, 90], [80, 220, 170], night), 0.9);
       const pairs = 1 + Math.min(2, Math.floor(m * 3));
       for (let j = 0; j < pairs; j++) {
         const f = [0.55, 0.3, 0.75][j], u = 1 - f;
-        const lx = u * u * sp.x + 2 * u * f * cx + f * f * tipX, ly = u * u * (groundY + 4) + 2 * u * f * cy + f * f * tipY;
+        const lx = u * u * sp.x + 2 * u * f * cx + f * f * tipX, ly = u * u * (g0 + 4) + 2 * u * f * cy + f * f * tipY;
         for (const side of [-1, 1]) {
           const la = -Math.PI / 2 + side * (0.9 + j * 0.15) + sw;
           const L = 9 * k * (1 + 0.3 * m) * (j ? 0.8 : 1);

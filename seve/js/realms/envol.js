@@ -1,7 +1,9 @@
 // Sève — L'Envol : tu t'endors, et tu voles. Le monde n'existe que dans une carte de hauteurs (rendu « Voxel Space »,
 // Comanche, 1992), mais il rêve, à l'heure bleue : le soleil ne fait que frôler l'horizon, et le monde glisse entre
 // un crépuscule violet et une aube de pêche. Des îles flottent avec leurs cascades, des baleines nagent dans le ciel,
-// des lanternes montent vers toi, une planète à anneaux veille, et tout en haut, le ciel devient le miroir de la terre.
+// une volée de grues passe (ou vient voler à ton côté), des étourneaux dansent en nuage, des lanternes montent vers toi,
+// une planète à anneaux veille, et tout en haut, le ciel devient le miroir de la terre. On peut frôler l'eau — jamais
+// y sombrer.
 //
 // La matière du rêve : chaque case de la carte a une matière (sable mouillé, prés de lavande, forêts, roche litée,
 // neige), une lumière rasante qui sculpte le relief et jette ses ombres longues, une occlusion qui creuse les vallons.
@@ -594,16 +596,30 @@ export function create(api) {
   const view = { roll: 0, zoom: 1 };
   const cam = { x: 260, y: 300, a: 0.6, h: 120, turn: 0, speed: 46, sx: 0, sy: 0, travel: 0 };
   cam.sx = cam.x; cam.sy = cam.y;
-  let clock = 0.3 * DAY, pitch = 0, lowT = 0, lastLabel = 0, dreamT = 0, mirrorK = 0, mirrorT = 0, userLanterns = 0, whaleSang = 0, lastDraw = 0;
+  let skim = 0, clock = 0.3 * DAY, pitch = 0, lowT = 0, lastLabel = 0, dreamT = 0, mirrorK = 0, mirrorT = 0, userLanterns = 0, whaleSang = 0, lastDraw = 0;
   // le rêve reprend où tu t'étais réveillé : même cap, même altitude, même heure du jour
   const flight = api.memory?.get('envol');
   if (flight && [flight.x, flight.y, flight.a, flight.h].every(Number.isFinite)) {
-    cam.x = cam.sx = flight.x; cam.y = cam.sy = flight.y; cam.a = flight.a; cam.h = clamp(flight.h, 30, 200);
+    cam.x = cam.sx = flight.x; cam.y = cam.sy = flight.y; cam.a = flight.a; cam.h = clamp(flight.h, Math.max(WL + 3, HM[(((flight.y | 0) & MASK) << 9) | ((flight.x | 0) & MASK)] + 4), 210);
     if (Number.isFinite(flight.clock)) clock = flight.clock;
   }
   const SIN = new Float32Array(1024);
   for (let i = 0; i < 1024; i++) SIN[i] = Math.sin((i / 1024) * TAU);
-  const cranes = Array.from({ length: 9 }, (_, i) => ({ ox: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 24, oy: Math.ceil(i / 2) * 11, ph: Math.random() * TAU, c: [[236, 186, 206], [180, 214, 210], [240, 210, 172], [196, 182, 236]][i % 4] }));
+  // ——— Les oiseaux. Une volée de grues en V, qui croise ta route au loin ou vient t'escorter un moment, et une
+  // murmuration d'étourneaux qui se plie et se déplie dans le soir. Rien n'est dessiné d'avance : chaque grue est un petit squelette
+  // (épaule, poignet, pointe de l'aile, cou, pattes) battu par un cycle de vol — l'abaissée longue et appuyée, la
+  // remontée rapide l'aile pliée au poignet, et de longs planés que la volée se transmet de rang en rang — projeté en
+  // vraie perspective, caché par les montagnes. Chaque étourneau poursuit sa place dans une forme qui respire (étirée,
+  // tournée, repliée par des ondes) : le nuage coule comme un seul être, et s'ouvre quand tu fonces dedans.
+  const volee = { on: false, wait: 5 + Math.random() * 6, mode: 'cross', x: 0, y: 0, h: 0, a: 0, sp: 24, life: 0, glide: 0, gT: 6, turn: 0, call: 3 };
+  const grues = Array.from({ length: q < 0.8 ? 7 : 9 }, (_, i) => ({ rank: Math.ceil(i / 2), side: i % 2 ? 1 : -1, ox: 0, oy: 0, oh: 0, ph: Math.random(), fq: 1.0 + Math.random() * 0.14, span: 6.2 * (0.9 + Math.random() * 0.2), jx: Math.random() * TAU, jy: Math.random() * TAU, g: 0, lag: 0, gw: 0, vis: 1 }));
+  const murm = { on: false, wait: 2 + Math.random() * 4, x: 0, y: 0, h: 0, a: Math.random() * TAU, t: 0, vis: 1, hush: 0 };
+  const etou = Array.from({ length: q < 0.8 ? 46 : 72 }, () => {
+    // sa place dans la forme : un point de la boule unité (plus dense au cœur)
+    let u, v, w;
+    do { u = Math.random() * 2 - 1; v = Math.random() * 2 - 1; w = Math.random() * 2 - 1; } while (u * u + v * v + w * w > 1);
+    return { u, v, w, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, ph: Math.random(), tilt: (Math.random() - 0.5) * 0.5, vis: 1 };
+  });
   // des nuages noctulescents : à quatre-vingts kilomètres, encore éclairés par le soleil couché, d'un bleu d'argent
   const nlc = [{ az: 1.75, w: 1.7, v: 0.27, f: 7, a: 0.11 }, { az: 2.65, w: 1.3, v: 0.32, f: 9, a: 0.085 }, { az: 0.7, w: 1.2, v: 0.24, f: 6, a: 0.07 }];
   const stars = Array.from({ length: 420 }, () => ({ az: Math.random() * TAU, v: 0.02 + 1.6 * Math.pow(Math.random(), 1.6), b: Math.random(), tw: 0.5 + Math.random() * 3 }));
@@ -930,8 +946,127 @@ export function create(api) {
   for (let i = 0; i < Math.round(44 * q); i++) { spawnLantern(false); lanterns[i].h += Math.random() * 120; }
   for (let i = 0; i < 14; i++) { const a = Math.random() * TAU, d = 30 + Math.random() * 160; seeds.push({ x: cam.x + Math.cos(a) * d, y: cam.y + Math.sin(a) * d, h: cam.h + (Math.random() - 0.5) * 50, ph: Math.random() * TAU, rot: Math.random() * TAU }); }
 
+  // ——— Les oiseaux : la volée de grues
+  const wrapD = d => d - Math.round(d / MAP) * MAP;
+  function spawnVolee() {
+    const fwx = -Math.sin(cam.a), fwy = -Math.cos(cam.a), rx = Math.cos(cam.a), ry = -Math.sin(cam.a);
+    volee.life = 0; volee.turn = 0; volee.glide = 0; volee.gT = 5 + Math.random() * 5;
+    if (Math.random() < 0.5) {
+      // l'escorte : elle arrive de derrière toi, un peu plus haut, et te dépasse doucement
+      const side = Math.random() < 0.5 ? -1 : 1;
+      volee.mode = 'escort'; volee.side = side;
+      volee.x = cam.x - fwx * 20 + rx * side * 34; volee.y = cam.y - fwy * 20 + ry * side * 34;
+      volee.h = cam.h + 4 + Math.random() * 5; volee.a = cam.a; volee.sp = cam.speed + 14;
+    } else {
+      // la traversée : elle passe au loin, en travers de ta route
+      const off = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.3), d = 185 + Math.random() * 45, a = cam.a + off;
+      volee.mode = 'cross';
+      volee.x = cam.x - Math.sin(a) * d; volee.y = cam.y - Math.cos(a) * d;
+      volee.a = cam.a - Math.sign(off) * (0.75 + Math.random() * 0.5);
+      volee.h = Math.max(cam.h + 3 + Math.random() * 12, groundAt(volee.x, volee.y) + 30);
+      volee.sp = 26 + Math.random() * 6;
+    }
+    volee.x = ((volee.x % MAP) + MAP) % MAP; volee.y = ((volee.y % MAP) + MAP) % MAP;
+    const vx = -Math.sin(volee.a), vy = -Math.cos(volee.a), wx = Math.cos(volee.a), wy = -Math.sin(volee.a);
+    for (const g of grues) { g.ox = -vx * g.rank * 4.8 + wx * g.side * g.rank * 3.5; g.oy = -vy * g.rank * 4.8 + wy * g.side * g.rank * 3.5; g.oh = g.rank * 0.35; g.g = 0; g.gw = 0; g.vis = 0; }
+  }
+  function updateVolee(dt, t) {
+    if (!volee.on) { volee.wait -= dt; if (volee.wait < 0) { spawnVolee(); volee.on = true; } return; }
+    volee.life += dt;
+    if (volee.mode === 'escort') {
+      // elle te rattrape, puis vole à ton côté, un peu devant (on la voit de trois quarts : le cou, les ailes qui
+      // battent), à ton cap et à ta vitesse ; enfin elle s'en va. Sa place est tenue par rapport à toi.
+      const cfx = -Math.sin(cam.a), cfy = -Math.cos(cam.a), crx = Math.cos(cam.a), cry = -Math.sin(cam.a), ahead = Math.min(40, -18 + volee.life * 20);
+      const ex = wrapD(cam.x + cfx * ahead + crx * volee.side * 22 - volee.x), ey = wrapD(cam.y + cfy * ahead + cry * volee.side * 22 - volee.y);
+      volee.x = (((volee.x + (cfx * cam.speed + ex * 1.4) * dt) % MAP) + MAP) % MAP;
+      volee.y = (((volee.y + (cfy * cam.speed + ey * 1.4) * dt) % MAP) + MAP) % MAP;
+      volee.a += angleDiff(cam.a, volee.a) * Math.min(1, dt * 1.5);
+      volee.sp = cam.speed;
+      if (volee.life > 26) { volee.mode = 'away'; volee.turn = (Math.random() < 0.5 ? -1 : 1) * 0.3; }
+    } else {
+      volee.a += (Math.sin(volee.life * 0.13 + volee.x) * 0.035 + volee.turn) * dt;
+      volee.x = (((volee.x - Math.sin(volee.a) * volee.sp * dt) % MAP) + MAP) % MAP;
+      volee.y = (((volee.y - Math.cos(volee.a) * volee.sp * dt) % MAP) + MAP) % MAP;
+    }
+    // l'altitude : au-dessus des crêtes qui viennent (et un peu au-dessus de toi quand elle t'escorte)
+    const fx = -Math.sin(volee.a), fy = -Math.cos(volee.a);
+    const gA = Math.max(groundAt(volee.x, volee.y), groundAt(volee.x + fx * 30, volee.y + fy * 30), groundAt(volee.x + fx * 60, volee.y + fy * 60));
+    const want = Math.max(gA + 24, volee.mode === 'escort' ? cam.h + 4 : volee.mode === 'away' ? volee.h + 6 : volee.h);
+    volee.h += (want - volee.h) * Math.min(1, dt * (volee.mode === 'escort' ? 1.6 : 0.7));
+    // battre, puis planer : la volée alterne, et chaque rang suit le précédent avec un temps de retard
+    volee.gT -= dt;
+    if (volee.gT < 0) { volee.glide = volee.glide ? 0 : 1; volee.gT = volee.glide ? 3 + Math.random() * 3 : 7 + Math.random() * 8; }
+    const dx = wrapD(volee.x - cam.x), dy = wrapD(volee.y - cam.y), fz = -Math.sin(cam.a) * dx - Math.cos(cam.a) * dy, d = Math.hypot(dx, dy);
+    if (d > 520 || (volee.mode !== 'escort' && fz < -90) || volee.life > 80) { volee.on = false; volee.wait = 10 + Math.random() * 16; return; }
+    // chaque grue tient sa place dans le V, avec un peu de jeu, et bat des ailes à son propre rythme
+    const wx = Math.cos(volee.a), wy = -Math.sin(volee.a), k = Math.min(1, dt * 1.8);
+    for (const g of grues) {
+      const tx = -fx * g.rank * 4.8 + wx * g.side * g.rank * 3.5 + Math.sin(t * 0.45 + g.jx) * 0.6, ty = -fy * g.rank * 4.8 + wy * g.side * g.rank * 3.5 + Math.cos(t * 0.4 + g.jx) * 0.6;
+      g.ox += (tx - g.ox) * k; g.oy += (ty - g.oy) * k; g.oh += (g.rank * 0.35 + Math.sin(t * 0.55 + g.jy) * 0.6 - g.oh) * k;
+      if (g.gw !== volee.glide) { g.lag += dt; if (g.lag > g.rank * 0.28) { g.gw = volee.glide; g.lag = 0; } }
+      g.g += (g.gw - g.g) * Math.min(1, dt * 1.4);
+      g.ph += g.fq * dt * (1 - g.g * 0.92);
+    }
+    // de temps en temps, leurs appels : deux notes rauques qui glissent, d'une grue à l'autre
+    volee.call -= dt;
+    if (volee.call < 0) {
+      volee.call = 4 + Math.random() * 7;
+      if (d < 150 && fz > 0) {
+        const pan = clamp((Math.cos(cam.a) * dx - Math.sin(cam.a) * dy) / Math.max(20, fz), -0.9, 0.9), v = 0.026 * (1 - d / 150);
+        audio.sweep({ from: 640, to: 520, dur: 0.15, vel: v, type: 'triangle', send: 0.7, pan });
+        audio.sweep({ from: 720, to: 560, dur: 0.22, vel: v * 0.8, type: 'triangle', send: 0.7, pan: pan * 0.8, at: 0.21 });
+      }
+    }
+  }
+  // ——— La murmuration : quelques dizaines d'étourneaux, en coordonnées autour de leur cœur (qui dérive)
+  function updateMurm(dt, t) {
+    if (!murm.on) {
+      murm.wait -= dt;
+      if (murm.wait < 0) {
+        const a = cam.a + (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.38), d = 195 + Math.random() * 40;
+        murm.x = (((cam.x - Math.sin(a) * d) % MAP) + MAP) % MAP; murm.y = (((cam.y - Math.cos(a) * d) % MAP) + MAP) % MAP;
+        murm.h = Math.max(groundAt(murm.x, murm.y) + 36, cam.h + Math.random() * 14);
+        murm.on = true; murm.t = Math.random() * 60; murm.vis = 0;
+        for (const b of etou) { b.x = b.u * 9; b.y = b.v * 9; b.h = b.w * 4; b.vx = b.vy = b.vh = 0; }
+      }
+      return;
+    }
+    murm.t += dt;
+    murm.a += dt * 0.22;
+    // le cœur dérive en lentes boucles, et le nuage va du même côté que toi (il reste plus longtemps en vue)
+    const mv = cam.speed * 0.62;
+    murm.x = (((murm.x + (Math.cos(murm.a) * 5 - Math.sin(cam.a) * mv) * dt) % MAP) + MAP) % MAP; murm.y = (((murm.y + (Math.sin(murm.a) * 5 - Math.cos(cam.a) * mv) * dt) % MAP) + MAP) % MAP;
+    murm.h += (Math.max(groundAt(murm.x, murm.y) + 34, murm.h) - murm.h) * Math.min(1, dt);
+    const dx = wrapD(murm.x - cam.x), dy = wrapD(murm.y - cam.y), d = Math.hypot(dx, dy), fz = -Math.sin(cam.a) * dx - Math.cos(cam.a) * dy;
+    if (fz < -60 || murm.t > 200) { murm.on = false; murm.wait = 8 + Math.random() * 14; return; }
+    // la forme qui respire : étirée, aplatie, tournée, et parcourue de plis
+    const T = murm.t, R0 = 11;
+    const sx = 1 + 0.75 * Math.sin(T * 0.13), sy = 1 + 0.6 * Math.sin(T * 0.17 + 1.3), sh = 0.42 + 0.28 * Math.sin(T * 0.11 + 2.1);
+    const ct = Math.cos(T * 0.21), st = Math.sin(T * 0.21);
+    // toi, vu du cœur du nuage : un prédateur — là où tu passes, le nuage s'ouvre
+    const px = -dx, py = -dy, ph = cam.h - murm.h;
+    const k2 = 7, k1 = 5; // un ressort amorti : chacun rejoint sa place sans osciller
+    for (const b of etou) {
+      let x = b.u * sx * R0 + Math.sin(b.v * 2.2 + T * 0.5) * 2.6, y = b.v * sy * R0 + Math.sin(b.u * 2 - T * 0.43) * 2.6;
+      const h = b.w * sh * R0 + Math.sin(b.u * 1.6 + b.v * 1.1 + T * 0.62) * 1.8;
+      let tx = x * ct - y * st, ty = x * st + y * ct, th = h;
+      const qx = tx - px, qy = ty - py, qh = th - ph, q = Math.hypot(qx, qy, qh);
+      if (q < 34) { const f = ((34 - q) / Math.max(1, q)) * 0.9; tx += qx * f; ty += qy * f; th += qh * f; }
+      b.vx += ((tx - b.x) * k2 - b.vx * k1) * dt; b.vy += ((ty - b.y) * k2 - b.vy * k1) * dt; b.vh += ((th - b.h) * k2 - b.vh * k1) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt;
+      b.ph += dt * 7.8;
+    }
+    // le bruissement de mille ailes, quand tu passes tout près
+    murm.hush -= dt;
+    if (d < 70 && murm.hush < 0) { murm.hush = 3 + Math.random() * 3; audio.noise({ freq: 1400, q: 0.6, dur: 1.6, vel: 0.02 * (1 - d / 70), type: 'bandpass', sweep: 0.4 }); }
+  }
+  // ——— Frôler l'eau : des gouttes jaillissent sous toi et retombent
+  const spray = [];
+
   function update(dt, t) {
     clock += dt;
+    updateVolee(dt, t);
+    updateMurm(dt, t);
     dreamT += dt;
     // le pilotage : la main tire vers la gauche ou la droite, plus haut ou plus bas
     let turnIn = 0, climb = 0;
@@ -945,10 +1080,19 @@ export function create(api) {
     cam.speed += (want - cam.speed) * Math.min(1, dt * 1.5);
     const vx = -Math.sin(cam.a) * cam.speed * dt, vy = -Math.cos(cam.a) * cam.speed * dt;
     cam.x = (((cam.x + vx) % MAP) + MAP) % MAP; cam.y = (((cam.y + vy) % MAP) + MAP) % MAP; cam.travel += Math.hypot(vx, vy);
-    const ground = Math.max(groundAt(cam.x, cam.y), groundAt(cam.x - Math.sin(cam.a) * 30, cam.y - Math.cos(cam.a) * 30));
-    const clear = ground <= WL + 0.01 ? 2.5 : 7; // au-dessus de l'eau, on peut la frôler
+    // le relief qui vient : sous toi, et sur ta route (un sommet lointain compte un peu moins : on a le temps de monter)
+    const fwx = -Math.sin(cam.a), fwy = -Math.cos(cam.a);
+    let ground = groundAt(cam.x, cam.y);
+    for (const d of [10, 22, 36, 52]) ground = Math.max(ground, groundAt(cam.x + fwx * d, cam.y + fwy * d) - d * 0.1);
+    const clear = ground <= WL + 0.01 ? 2.2 : 6.5; // au-dessus de l'eau, on peut la frôler
+    // en piqué, la descente s'adoucit à l'approche du sol : on frôle l'eau ou la pente, on n'y entre jamais
+    if (climb < 0) climb *= smoothstep(0, 16, cam.h - ground - clear);
     cam.h = Math.min(210, cam.h + climb * 38 * dt); // monter, descendre : la main règle la vitesse verticale
     if (cam.h < ground + clear) cam.h += (ground + clear - cam.h) * Math.min(1, dt * 6); // on se cabre avant le relief
+    // et quoi qu'il arrive : jamais sous la surface de l'eau, jamais dans la colline
+    const floor = Math.max(WL + 1.4, groundAt(cam.x, cam.y) + 2.6);
+    if (cam.h < floor) cam.h = floor;
+    skim = ground <= WL + 0.01 ? clamp(1 - (cam.h - WL - 1.4) / 4, 0, 1) : 0;
     // près du relief, le regard se relève : on frôle les crêtes sans jamais fixer le sol
     const near = clamp((cam.h - ground - clear) / 24, 0, 1);
     pitch += ((climb * RH * 0.12 * (climb < 0 ? near : 1)) - pitch) * Math.min(1, dt * 2);
@@ -1091,22 +1235,117 @@ export function create(api) {
     for (let k = 0; k < 11; k++) drawGlow(ctx, k % 3 ? sp : sp2, L * (0.3 - k * 0.065), -L * 0.04 + Math.sin(k * 1.7) * L * 0.03, L * 0.035, alpha * (0.55 + 0.45 * Math.sin(t * 2 + k)));
     ctx.restore();
   }
-  // une grue de papier : un corps en losange, un cou et une queue effilés, des ailes pliées en deux facettes
-  function drawCrane(ctx, x, y, s, flap, c) {
-    const light = rgba(c, 0.96), mid = rgba(c.map(v => v * 0.8), 0.96), dark = rgba(c.map(v => v * 0.6), 0.96);
-    const tip = -s * (0.15 + 0.85 * flap);
-    ctx.fillStyle = dark;
-    ctx.beginPath(); ctx.moveTo(x - s * 0.12, y - s * 0.02); ctx.lineTo(x + s * 0.18, y - s * 0.02); ctx.lineTo(x + s * 0.16, y + tip * 0.95 - s * 0.05); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = mid;
-    ctx.beginPath(); ctx.moveTo(x - s * 0.36, y); ctx.lineTo(x, y - s * 0.09); ctx.lineTo(x + s * 0.36, y); ctx.lineTo(x, y + s * 0.13); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = light;
-    ctx.beginPath(); ctx.moveTo(x + s * 0.18, y); ctx.lineTo(x + s * 0.7, y - s * 0.42); ctx.lineTo(x + s * 0.86, y - s * 0.36); ctx.lineTo(x + s * 0.72, y - s * 0.37); ctx.lineTo(x + s * 0.3, y + s * 0.05); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = mid;
-    ctx.beginPath(); ctx.moveTo(x - s * 0.18, y); ctx.lineTo(x - s * 0.8, y - s * 0.36); ctx.lineTo(x - s * 0.3, y + s * 0.06); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = light;
-    ctx.beginPath(); ctx.moveTo(x - s * 0.2, y + s * 0.02); ctx.lineTo(x + s * 0.16, y + s * 0.02); ctx.lineTo(x - s * 0.04, y + tip * 0.5 - s * 0.04); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = mid;
-    ctx.beginPath(); ctx.moveTo(x - s * 0.04, y + tip * 0.5 - s * 0.04); ctx.lineTo(x + s * 0.16, y + s * 0.02); ctx.lineTo(x - s * 0.14, y + tip); ctx.closePath(); ctx.fill();
+  // un point du monde, donné relativement à toi (dx, dy) et par sa hauteur, sur l'écran (repère de la caméra) ;
+  // faux s'il est derrière toi. PK : combien de pixels fait une unité du monde à cette distance.
+  let PX = 0, PY = 0, PK = 0, PZ = 0;
+  function pj(dx, dy, wh, hz, sA, cA) {
+    const fz = -sA * dx - cA * dy;
+    if (fz < 0.8) return false;
+    const fx = cA * dx - sA * dy;
+    PX = (RW / 2 + (fx / fz) * FX) * (W / RW); PY = ((cam.h - wh) * SC / fz + hz) * (H / RH); PK = (SC / fz) * (H / RH); PZ = fz;
+    return true;
+  }
+  // une grue, vue d'où tu es : un squelette d'aile projeté point par point. L'abaissée (58 % du cycle) est longue et
+  // appuyée ; à la remontée, la main se replie au poignet ; en plané, les ailes restent tendues, en léger dièdre.
+  // L'aile a un bord d'attaque arrondi, un bras large (les rémiges secondaires) et une main qui s'ouvre en doigts.
+  const gp = new Float32Array(96);
+  // le profil de l'aile, de l'épaule à la pointe, puis le bord de fuite et ses doigts : [le long du bras/de la main
+  // (0 = épaule, 1 = poignet, 2 = pointe), avancée (en fraction de l'envergure), retrait vers l'arrière de la pointe]
+  const WING = [[0, 0.13], [0.5, 0.13], [1, 0.075], [1.5, 0.03], [2, -0.02], [1.93, -0.11], [1.86, -0.08], [1.8, -0.15], [1.72, -0.12], [1.64, -0.19], [1.5, -0.18], [1, -0.25], [0.5, -0.27], [0, -0.21]];
+  function drawGrue(ctx, g, dx, dy, wh, a, alpha, sunD, low, hz, sA, cA) {
+    const c = g.ph % 1, e = u => u * u * (3 - 2 * u);
+    let al, be;
+    if (c < 0.58) { al = 0.8 - 1.28 * e(c / 0.58); be = 0.18 * Math.sin((Math.PI * c) / 0.58); }
+    else { al = -0.48 + 1.28 * e((c - 0.58) / 0.42); be = -0.95 * Math.sin((Math.PI * (c - 0.58)) / 0.42); }
+    al += (0.09 - al) * g.g; be += (0.02 - be) * g.g;
+    const S = g.span * 0.5, L = g.span * 0.42, h0 = wh + (1 - g.g) * -Math.sin(c * TAU) * 0.1;
+    const fx = -Math.sin(a), fy = -Math.cos(a), rx = Math.cos(a), ry = -Math.sin(a);
+    if (!pj(dx, dy, h0, hz, sA, cA)) return;
+    const k = PK, bx = PX, by = PY, px = g.span * k;
+    // la lumière : à contre-jour (le soleil derrière elle), une silhouette d'encre ; sinon, un gris de lavande que la
+    // nuit assombrit — et la brume des lointains par-dessus
+    const dAz = Math.atan(((bx - W / 2) / (W / 2)) * TH), bl = Math.pow(0.5 + 0.5 * Math.cos(dAz - sunD), 1.4);
+    const lit = 1 - low * 0.55, haze = fogAt(PZ) * 0.85;
+    let r = 168 * lit + (30 - 168 * lit) * bl, gg = 152 * lit + (24 - 152 * lit) * bl, b = 172 * lit + (48 - 172 * lit) * bl;
+    r += (112 - r) * haze; gg += (96 - gg) * haze; b += (146 - b) * haze;
+    const col = `rgb(${r | 0},${gg | 0},${b | 0})`;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (px < 11) {
+      // au loin : un trait d'encre en « v » qui bat (le battement se lit encore, le détail non)
+      const sp = Math.max(2, px * 0.5), up = sp * Math.sin(al) * 0.9;
+      ctx.lineWidth = Math.max(1, px * 0.09);
+      ctx.beginPath(); ctx.moveTo(bx - sp * Math.cos(al), by - up); ctx.lineTo(bx, by); ctx.lineTo(bx + sp * Math.cos(al), by - up); ctx.stroke();
+      return;
+    }
+    const P = (i, lf, lr, lu) => { if (!pj(dx + fx * lf + rx * lr, dy + fy * lf + ry * lr, h0 + lu, hz, sA, cA)) return false; gp[2 * i] = PX; gp[2 * i + 1] = PY; return true; };
+    // le corps : bec, tête, base du cou, queue, pattes qui traînent
+    if (!P(0, 1.08 * L, 0, -0.03 * L) || !P(1, 0.92 * L, 0, 0) || !P(2, 0.3 * L, 0, 0) || !P(3, -0.36 * L, 0, 0) || !P(4, -0.98 * L, 0, -0.06 * L)) return;
+    // les ailes : chaque point du profil, porté par le bras (angle al) puis par la main (angle al + be)
+    const ca = Math.cos(al), sa = Math.sin(al), cb = Math.cos(al + be), sb = Math.sin(al + be), NW = WING.length;
+    let n = 5;
+    for (let s2 = -1; s2 <= 1; s2 += 2) {
+      for (let j = 0; j < NW; j++) {
+        const [u, f] = WING[j];
+        // le long de l'aile : le bras (0 → 1) mesure 0,46 de la demi-envergure, la main (1 → 2) 0,54, balayée en arrière
+        let lr, lu, lf = 0.06 * L + f * S;
+        if (u <= 1) { lr = s2 * (0.07 * L + ca * 0.46 * S * u); lu = sa * 0.46 * S * u; lf += 0.04 * S * u; }
+        else { const v = u - 1; lr = s2 * (0.07 * L + ca * 0.46 * S + cb * 0.54 * S * v); lu = sa * 0.46 * S + sb * 0.54 * S * v; lf += 0.04 * S - 0.2 * S * v; }
+        if (!P(n + j, lf, lr, lu)) return;
+      }
+      n += NW;
+    }
+    ctx.beginPath();
+    for (let w = 5; w < n; w += NW) {
+      // le bord d'attaque, arrondi (courbes par les milieux), puis le bord de fuite, ses doigts et ses plumes
+      ctx.moveTo(gp[2 * w], gp[2 * w + 1]);
+      for (let j = 1; j < 4; j++) { const i0 = 2 * (w + j), i1 = 2 * (w + j + 1); ctx.quadraticCurveTo(gp[i0], gp[i0 + 1], (gp[i0] + gp[i1]) / 2, (gp[i0 + 1] + gp[i1 + 1]) / 2); }
+      for (let j = 4; j < NW; j++) ctx.lineTo(gp[2 * (w + j)], gp[2 * (w + j) + 1]);
+      ctx.closePath();
+    }
+    ctx.fill();
+    // le corps, le long cou tendu, le bec, les pattes
+    ctx.lineWidth = Math.max(1, 0.17 * L * k); ctx.beginPath(); ctx.moveTo(gp[6], gp[7]); ctx.lineTo(gp[4], gp[5]); ctx.stroke();
+    ctx.lineWidth = Math.max(0.8, 0.06 * L * k); ctx.beginPath(); ctx.moveTo(gp[4], gp[5]); ctx.lineTo(gp[2], gp[3]); ctx.stroke();
+    ctx.lineWidth = Math.max(0.6, 0.025 * L * k); ctx.beginPath(); ctx.moveTo(gp[2], gp[3]); ctx.lineTo(gp[0], gp[1]); ctx.moveTo(gp[6], gp[7]); ctx.lineTo(gp[8], gp[9]); ctx.stroke();
+    // à contre-jour, la lumière passe à travers les rémiges : les doigts de l'aile s'allument à peine
+    if (bl > 0.45 && px > 26) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255,172,128,${(0.22 * (bl - 0.45) * (1 - haze)).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.6, 0.016 * S * k);
+      ctx.beginPath();
+      for (let w = 5; w < n; w += NW) { ctx.moveTo(gp[2 * (w + 4)], gp[2 * (w + 4) + 1]); for (let j = 5; j < 11; j++) ctx.lineTo(gp[2 * (w + j)], gp[2 * (w + j) + 1]); }
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+  // la murmuration : chaque étourneau, un trait d'encre en « v » qui bat (un seul tracé pour tout le nuage)
+  function drawMurm(ctx, mdx, mdy, alpha, low, hz, sA, cA) {
+    const lit = 1 - low * 0.4;
+    let fogS = 0, m = 0;
+    ctx.beginPath();
+    for (const b of etou) {
+      if (!pj(mdx + b.x, mdy + b.y, murm.h + b.h, hz, sA, cA)) continue;
+      const hid = hidden(PX, PY, PZ);
+      b.vis += ((hid ? 0 : 1) - b.vis) * 0.3;
+      if (b.vis < 0.5) continue;
+      const sp = Math.max(1.4, 0.46 * PK), ct = Math.cos(b.tilt), st2 = Math.sin(b.tilt);
+      for (let c = 0; c < 3; c++) {
+        // les deux compagnons : de petits écarts qui tournent lentement, et leur propre battement
+        const a = c * 2.1 + b.ph * 0.15, ox = c ? Math.cos(a) * 1.1 * PK : 0, oy = c ? Math.sin(a) * 0.6 * PK : 0;
+        const fl = Math.sin((b.ph + c * 0.37) * TAU), up = sp * (0.15 + 0.55 * fl), x = PX + ox, y = PY + oy;
+        ctx.moveTo(x - sp * ct - up * st2, y - sp * st2 - up * ct);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + sp * ct - up * st2, y + sp * st2 - up * ct);
+      }
+      fogS += fogAt(PZ); m++;
+    }
+    if (!m) return;
+    const haze = (fogS / m) * 0.8, r = 30 + (108 - 30) * haze, g = 24 + (94 - 24) * haze, b = 46 + (142 - 46) * haze;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = `rgb(${(r * lit) | 0},${(g * lit) | 0},${(b * lit) | 0})`;
+    ctx.lineWidth = 1.35; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke();
   }
 
   const lightGlows = LIGHT_C.map(c => glow(c, 16));
@@ -1270,6 +1509,30 @@ export function create(api) {
       const dir = ahead ? Math.sign(ahead.x - p.x) || 1 : 1;
       items.push({ z: p.z, f: () => drawWhale(ctx, p.x, p.y, w.len * p.k, dir, t, fade(p.z) * w.vis) });
     }
+    {
+      const sA = Math.sin(cam.a), cA = Math.cos(cam.a), sunD = angleDiff(cam.a, SUN_AZ);
+      if (volee.on) {
+        const vdx = wrapD(volee.x - cam.x), vdy = wrapD(volee.y - cam.y);
+        for (const g of grues) {
+          const gdx = vdx + g.ox, gdy = vdy + g.oy, gh = volee.h + g.oh;
+          if (!pj(gdx, gdy, gh, hz, sA, cA) || PX < -200 || PX > W + 200 || PY < -200 || PY > H + 200) continue;
+          const z = PZ, hid = hidden(PX, PY, z);
+          g.vis += ((hid ? 0 : 1) - g.vis) * ease;
+          // elles apparaissent doucement, et s'effacent dans la brume des lointains
+          const al = g.vis * fade(z) * Math.min(1, volee.life / 2.5);
+          if (al < 0.02) continue;
+          items.push({ z, f: () => drawGrue(ctx, g, gdx, gdy, gh, volee.a, al, sunD, st.low, hz, sA, cA) });
+        }
+      }
+      if (murm.on) {
+        const mdx = wrapD(murm.x - cam.x), mdy = wrapD(murm.y - cam.y);
+        if (pj(mdx, mdy, murm.h, hz, sA, cA)) {
+          murm.vis += (1 - murm.vis) * Math.min(1, dtD * 0.8);
+          const al = murm.vis * fade(PZ) * 0.92;
+          if (al > 0.02) items.push({ z: PZ, f: () => drawMurm(ctx, mdx, mdy, al, st.low, hz, sA, cA) });
+        }
+      }
+    }
     for (const s of seeds) {
       const p = project(s.x, s.y, s.h, hz);
       if (!p) continue;
@@ -1394,11 +1657,21 @@ export function create(api) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
 
-    // les grues de papier qui volent avec toi, et les bulles de savon
-    for (const cr of cranes) {
-      const x = W / 2 + cr.ox * (W / 900) + Math.sin(t * 0.7 + cr.ph) * 6 - cam.turn * 40, y = H * 0.3 + cr.oy * (W / 900) + Math.sin(t * 1.1 + cr.ph) * 4;
-      drawCrane(ctx, x, y, 12 * (W / 1200 + 0.4), Math.abs(Math.sin(t * 4 + cr.ph)), cr.c);
+    // frôler l'eau : des gouttes jaillissent sous toi, prennent la lumière du ciel, et retombent
+    if (skim > 0.05 && spray.length < 60) for (let k = Math.random() * skim * 2.2; k > 0.5; k--) spray.push({ x: W * (0.1 + Math.random() * 0.8), y: H + 6, vx: (Math.random() - 0.5) * 160 - cam.turn * 120, vy: -(240 + Math.random() * 300) * (0.5 + skim * 0.5), life: 0, r: 1 + Math.random() * 1.8 });
+    if (spray.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      const sg = glow([214, 226, 255], 8), dS = Math.min(0.05, dtD);
+      for (let i = spray.length - 1; i >= 0; i--) {
+        const d = spray[i];
+        d.life += dS; d.vy += 900 * dS; d.x += d.vx * dS; d.y += d.vy * dS;
+        if (d.y > H + 10 || d.life > 1.4) { spray.splice(i, 1); continue; }
+        drawGlow(ctx, sg, d.x, d.y, d.r * 2.6, 0.55 * Math.min(1, (1.4 - d.life) * 2));
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     }
+    // les bulles de savon
     for (const bb of bubbles) {
       const { x, y, r } = bb;
       // une pellicule presque invisible, plus dense au bord, où les couleurs d'interférence glissent
