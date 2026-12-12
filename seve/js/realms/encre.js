@@ -638,6 +638,7 @@ export function create(api) {
     const mx = W * (0.5 + 0.3 * Math.sin(t * 0.03)), my = H * (0.36 + 0.08 * Math.cos(t * 0.021));
     drawGlow(ctx, glow([150, 170, 230], 64), mx, my, Math.max(W, H) * 0.42, 0.06);
     drawGlow(ctx, glow([200, 210, 255], 32), mx, my, Math.min(W, H) * 0.1, 0.05);
+    ctx.globalAlpha = 1;
     ctx.lineWidth = 1;
     for (const r of ripples) {
       const k = r.t / 1.8;

@@ -1,5 +1,5 @@
 // Sève — Le Marais de Turing : deux substances qui se poursuivent (Gray-Scott), et la matière se met à dessiner.
-import { TAU, clamp, lerp, glow, drawGlow, hexToRgb, makeCanvas, makeNoise } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, glow, drawGlow, hexToRgb, makeCanvas, makeNoise } from '../engine.js';
 
 export const mood = {
   root: 123.47, scale: 'hirajoshi', wave: 'sine', chord: [0, 7, 15], pad: 0.05, cutoff: 600, lfo: 0.03,
@@ -26,7 +26,7 @@ export function create(api) {
   let W = api.W, H = api.H;
   let cs = 4, cols = 0, rows = 0, A, B, A2, B2, img, img32, off, octx;
   let reg = 0, regT = 0, from = REGIMES[0], to = REGIMES[0], F = to.f, Kk = to.k, mix = 1, omegaUntil = -1;
-  let stepsPF = 6, labelTaps = [], stroke = null, lastBubble = 0;
+  let stepsPF = 6, labelTaps = [], stroke = null, lastBubble = 0, drawn = false;
   const wisps = [], sparks = [];
   // palette : de l'eau noire à l'ivoire, avec un liseré d'or
   const lut = new Uint32Array(256);
@@ -39,6 +39,28 @@ export function create(api) {
     const r = lerp(c0[0], c1[0], u), g = lerp(c0[1], c1[1], u), b = lerp(c0[2], c1[2], u);
     lut[i] = (255 << 24) | (b << 16) | (g << 8) | r;
   }
+
+  // La matière, vernie : sa hauteur est un seuil doux de b (des perles aux bords nets, et non des taches floues) ; la
+  // lumière vient d'en haut à gauche, glisse sur la pente du bord et y pose un reflet. Tout est dans une table indexée
+  // par b et par la pente de b vers la lumière : le rendu, deux fois plus fin que la simulation, ne coûte presque rien.
+  const NB = 112, NL = 72, LMAX = 0.16, BMAX = 0.42;
+  const TBL = new Uint32Array(NB * NL);
+  for (let i = 0; i < NB; i++) {
+    const b = (i / (NB - 1)) * BMAX, h = smoothstep(0.075, 0.23, b);
+    // la hauteur : un bord franc (le seuil doux), puis un dôme qui monte jusqu'au cœur ; sa pente pour une pente de b
+    const u = clamp((b - 0.075) / 0.155, 0, 1), dh = 0.72 * ((6 * u * (1 - u)) / 0.155) + (b > 0.13 && b < 0.36 ? 0.28 / 0.23 : 0);
+    // la couleur : l'eau noire (un halo sarcelle autour de chaque cellule), le bord jade pâle, la chair ivoire, le cœur ambré
+    const t = b < 0.075 ? 0.02 + 0.13 * smoothstep(0.005, 0.075, b) : 0.15 + h * 0.66 + smoothstep(0.26, 0.4, b) * 0.19;
+    const ci = lut[clamp((t * 255) | 0, 0, 255)];
+    const r0 = ci & 255, g0 = (ci >> 8) & 255, b0 = (ci >> 16) & 255;
+    for (let j = 0; j < NL; j++) {
+      const s = ((j / (NL - 1)) * 2 - 1) * LMAX * dh; // la pente de la hauteur vers la lumière
+      const dif = clamp(0.8 + s * 1.7, 0.42, 1.38), sp = Math.pow(clamp(s * 1.5 - 0.3, 0, 1), 1.6) * 235;
+      const r = clamp(r0 * dif + sp, 0, 255), g = clamp(g0 * dif + sp, 0, 255), bb = clamp(b0 * dif + sp * 0.9, 0, 255);
+      TBL[i * NL + j] = (255 << 24) | (bb << 16) | (g << 8) | r;
+    }
+  }
+  let big = null, bctx = null, bimg = null, b32 = null, LTc = null;
 
   function resize(w, h) {
     W = w; H = h;
@@ -59,6 +81,9 @@ export function create(api) {
     octx = off.getContext('2d');
     img = octx.createImageData(cols, rows);
     img32 = new Uint32Array(img.data.buffer);
+    big = makeCanvas((cols - 2) * 2, (rows - 2) * 2); bctx = big.getContext('2d');
+    bimg = bctx.createImageData(big.width, big.height); b32 = new Uint32Array(bimg.data.buffer);
+    LTc = new Float32Array(cols * rows);
   }
 
   function seedRandom(n) {
@@ -156,23 +181,44 @@ export function create(api) {
   }
 
   function draw(ctx, t) {
-    // matière éclairée en relief : la pente de B donne la lumière
+    // la matière vernie, deux fois plus fine que la simulation (sur les petits appareils, une image sur deux suffit :
+    // le marais change lentement)
     const w = cols;
-    for (let y = 1; y < rows - 1; y++) {
-      let i = y * w + 1;
-      for (let x = 1; x < w - 1; x++, i++) {
-        const b = B[i];
-        const nx = B[i - 1] - B[i + 1], ny = B[i - w] - B[i + w];
-        const shade = clamp(0.82 + (nx + ny) * 2.6, 0.45, 1.5);
-        const c = lut[clamp((b * 3.1 * 255) | 0, 0, 255)];
-        let r = (c & 255) * shade, g = ((c >> 8) & 255) * shade, bl = ((c >> 16) & 255) * shade;
-        if (shade > 1.22) { const s = (shade - 1.22) * 260; r += s; g += s; bl += s * 0.9; }
-        img32[i] = (255 << 24) | (Math.min(255, bl) << 16) | (Math.min(255, g) << 8) | Math.min(255, r);
+    if (engine.frame % (q < 0.9 ? 2 : 1) === 0 || !drawn) {
+      drawn = true;
+      // la pente de b vers la lumière (en haut à gauche), en chaque cellule
+      for (let y = 1; y < rows - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) LTc[i] = (B[i + 1] - B[i - 1] + B[i + w] - B[i - w]) * 0.5;
+      // (les cellules fantômes du pourtour prennent la pente de leur voisine : le bord de l'image reste juste)
+      for (let y = 0; y < rows; y++) { LTc[y * w] = LTc[y * w + 1]; LTc[y * w + w - 1] = LTc[y * w + w - 2]; }
+      for (let x = 0; x < w; x++) { LTc[x] = LTc[w + x]; LTc[(rows - 1) * w + x] = LTc[(rows - 2) * w + x]; }
+      const bw = big.width, kb = (NB - 1) / BMAX, kl = (NL - 1) / (2 * LMAX), NL1 = NL - 1, NB1 = NB - 1;
+      for (let y = 1; y < rows - 1; y++) {
+        let i = y * w + 1, o = (y - 1) * 2 * bw;
+        for (let x = 1; x < w - 1; x++, i++, o += 2) {
+          // les quatre pixels d'une cellule : chacun mêle la cellule (9/16) et ses voisines vers lui
+          const c = B[i], l = B[i - 1], r = B[i + 1], u = B[i - w], d = B[i + w];
+          const ul = B[i - w - 1], ur = B[i - w + 1], dl = B[i + w - 1], dr = B[i + w + 1];
+          const Lc = LTc[i], Ll = LTc[i - 1], Lr = LTc[i + 1], Lu = LTc[i - w], Ld = LTc[i + w];
+          const Lul = LTc[i - w - 1], Lur = LTc[i - w + 1], Ldl = LTc[i + w - 1], Ldr = LTc[i + w + 1];
+          const b0 = 0.5625 * c + 0.1875 * (l + u) + 0.0625 * ul, b1 = 0.5625 * c + 0.1875 * (r + u) + 0.0625 * ur;
+          const b2 = 0.5625 * c + 0.1875 * (l + d) + 0.0625 * dl, b3 = 0.5625 * c + 0.1875 * (r + d) + 0.0625 * dr;
+          const l0 = 0.5625 * Lc + 0.1875 * (Ll + Lu) + 0.0625 * Lul, l1 = 0.5625 * Lc + 0.1875 * (Lr + Lu) + 0.0625 * Lur;
+          const l2 = 0.5625 * Lc + 0.1875 * (Ll + Ld) + 0.0625 * Ldl, l3 = 0.5625 * Lc + 0.1875 * (Lr + Ld) + 0.0625 * Ldr;
+          let bi = (b0 * kb) | 0, li = ((l0 + LMAX) * kl) | 0;
+          b32[o] = TBL[(bi < 0 ? 0 : bi > NB1 ? NB1 : bi) * NL + (li < 0 ? 0 : li > NL1 ? NL1 : li)];
+          bi = (b1 * kb) | 0; li = ((l1 + LMAX) * kl) | 0;
+          b32[o + 1] = TBL[(bi < 0 ? 0 : bi > NB1 ? NB1 : bi) * NL + (li < 0 ? 0 : li > NL1 ? NL1 : li)];
+          bi = (b2 * kb) | 0; li = ((l2 + LMAX) * kl) | 0;
+          b32[o + bw] = TBL[(bi < 0 ? 0 : bi > NB1 ? NB1 : bi) * NL + (li < 0 ? 0 : li > NL1 ? NL1 : li)];
+          bi = (b3 * kb) | 0; li = ((l3 + LMAX) * kl) | 0;
+          b32[o + bw + 1] = TBL[(bi < 0 ? 0 : bi > NB1 ? NB1 : bi) * NL + (li < 0 ? 0 : li > NL1 ? NL1 : li)];
+        }
       }
+      bctx.putImageData(bimg, 0, 0);
     }
-    octx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(off, 1, 1, cols - 2, rows - 2, 0, 0, (cols - 2) * cs, (rows - 2) * cs);
+    // une cellule = cs pixels, comme la peinture du doigt
+    ctx.drawImage(big, 0, 0, big.width, big.height, 0, 0, (cols - 2) * cs, (rows - 2) * cs);
 
     // brume et roseaux au bord de l'eau
     const fog = ctx.createLinearGradient(0, H * 0.7, 0, H);

@@ -1,5 +1,5 @@
 // Sève — L'Atelier d'Alchimie : un automate de matière. Sable, eau, feu, graines… et ce qui naît de leurs rencontres.
-import { TAU, clamp, glow, drawGlow, makeCanvas, hslToRgb, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, glow, drawGlow, makeCanvas, hslToRgb, makeLayer, blit, rng } from '../engine.js';
 import { rle, unrle } from '../memory.js';
 
 export const mood = {
@@ -19,9 +19,9 @@ export function create(api) {
   const { audio, secrets, input, engine } = api;
   const q = engine.quality;
   let W = api.W, H = api.H, cs = 4, cols = 0, rows = 0;
-  let cell, shade, life, stamp, img, img32, off, octx, bg;
+  let cell, shade, life, stamp, img, img32, off, octx, bg, wd;
   let tool = SABLE, frameStamp = 1, lastHiss = 0, lastPour = 0, transmuted = 0;
-  const glows = [], sparks = [], hot = [];
+  const glows = [], sparks = [], hot = [], embers = [];
 
   // ——— La palette d'outils : des boutons posés sur le verre
   const bar = document.createElement('div');
@@ -63,14 +63,30 @@ export function create(api) {
       for (let y = 0; y < Math.min(rows, old.rows); y++) for (let x = 0; x < Math.min(cols, old.cols); x++) cell[y * cols + x] = old.cell[y * old.cols + x];
     } else buildScene();
     off = makeCanvas(cols, rows); octx = off.getContext('2d');
-    img = octx.createImageData(cols, rows); img32 = new Uint32Array(img.data.buffer);
+    img = octx.createImageData(cols, rows); img32 = new Uint32Array(img.data.buffer); wd = new Uint8Array(cols);
     bg = makeLayer(engine);
     const g = bg.getContext('2d');
     const grd = g.createLinearGradient(0, 0, 0, H);
     grd.addColorStop(0, '#140b08'); grd.addColorStop(1, '#050303');
     g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    // un mur de briques, à peine sorti de la pénombre : chaque brique sa teinte, un fil de lumière sur son arête haute
+    const R = rng(7), bh = clamp(Math.round(H / 34), 14, 30), bw = Math.round(bh * 2.3);
+    for (let y = 0, r = 0; y < H; y += bh, r++) for (let x = -((r % 2) * bw) / 2; x < W; x += bw) {
+      const k = R(), dark = 1 - (y / H) * 0.5;
+      g.fillStyle = `rgba(${(92 + k * 46) | 0},${(52 + k * 22) | 0},${(38 + k * 14) | 0},${((0.045 + k * 0.04) * dark).toFixed(3)})`;
+      g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+      g.fillStyle = `rgba(255,214,170,${(0.025 * dark).toFixed(3)})`;
+      g.fillRect(x + 1.5, y + 1.5, bw - 3, 1);
+    }
+    // la lueur du four, au ras du sol, et l'ombre qui gagne les coins
+    const fur = g.createRadialGradient(W * 0.5, H * 1.05, 0, W * 0.5, H * 1.05, Math.max(W, H) * 0.75);
+    fur.addColorStop(0, 'rgba(255,120,50,0.1)'); fur.addColorStop(1, 'rgba(255,120,50,0)');
+    g.fillStyle = fur; g.fillRect(0, 0, W, H);
+    const vig = g.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.3, W / 2, H * 0.45, Math.hypot(W, H) * 0.62);
+    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.55)');
+    g.fillStyle = vig; g.fillRect(0, 0, W, H);
     // les quatre symboles des éléments, gravés dans le mur
-    g.strokeStyle = 'rgba(255,200,150,0.05)'; g.lineWidth = 2;
+    g.strokeStyle = 'rgba(255,206,150,0.07)'; g.lineWidth = 2;
     const r = Math.min(W, H) * 0.12;
     [[0.2, 0.3, 1, false], [0.8, 0.3, -1, false], [0.35, 0.62, 1, true], [0.65, 0.62, -1, true]].forEach(([x, y, up, bar2]) => {
       const cx = x * W, cy = y * H;
@@ -298,6 +314,17 @@ export function create(api) {
     if (q > 0.75) stepWorld();
     if (engine.frame % 8 === 0) seekStone();
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.94; s.vy *= 0.94; if (s.age > 1.2) sparks.splice(i, 1); }
+    // des braises s'échappent du feu et de la lave, montent en dansant et s'éteignent
+    if (hot.length && embers.length < 46 && Math.random() < dt * Math.min(9, 1 + hot.length * 0.04)) {
+      const i = hot[(Math.random() * hot.length) | 0], x = i % cols, y = (i / cols) | 0;
+      if (y > 0 && cell[i - cols] === VIDE) embers.push({ x: (x + 0.5) * cs, y: y * cs, vx: (Math.random() - 0.5) * 16, vy: -(18 + Math.random() * 30), age: 0, life: 1 + Math.random() * 1.6, ph: Math.random() * TAU });
+    }
+    for (let i = embers.length - 1; i >= 0; i--) {
+      const e = embers[i];
+      e.age += dt; e.vx += Math.sin(t * 3 + e.ph) * 30 * dt; e.vx *= 0.97; e.vy *= 0.985;
+      e.x += e.vx * dt; e.y += e.vy * dt;
+      if (e.age > e.life) embers.splice(i, 1);
+    }
   }
 
   function draw(ctx, t) {
@@ -306,19 +333,46 @@ export function create(api) {
     hot.length = 0;
     const fl = (Math.sin(t * 9) + 1) * 0.5;
     const floorStart = (F - 1) * cols;
-    for (let i = 0; i < cell.length; i++) {
-      const id = cell[i];
-      if (id === VIDE) { img32[i] = 0; continue; }
-      if (id === FEU || id === LAVE) hot.push(i);
-      const v = (0.86 + (shade[i] / 255) * 0.28) * (i >= floorStart ? 0.38 : 1); // le socle, sous la barre, reste dans l'ombre
-      let c = BASE[id], a = 255;
-      if (id === FEU) { const k = Math.random(); c = [255, 120 + k * 120, 30 + k * 60]; if ((i & 7) === 0) glows.push(i); }
-      else if (id === LAVE) { c = [255, 70 + fl * 50 * (shade[i] / 255), 20]; if ((i & 15) === 0) glows.push(i); }
-      else if (id === VAPEUR) a = 70 + (life[i] & 63);
-      else if (id === EAU) { const x = i % cols; c = [58, 118 + Math.sin(t * 2 + x * 0.3) * 10, 220]; a = 220; }
-      else if (id === FLEUR) c = hslToRgb((shade[i] / 255) * 360, 85, 70);
-      else if (id === OR) { const s = Math.sin(t * 4 + shade[i]) > 0.95 ? 1.3 : 1; c = [255 * s, 206 * s, 72]; }
-      img32[i] = (a << 24) | (Math.min(255, c[2] * v) << 16) | (Math.min(255, c[1] * v) << 8) | Math.min(255, c[0] * v);
+    // la matière prend du relief : on regarde ses voisines. Le sable s'éclaire sur ses crêtes, la pierre se biseaute,
+    // l'eau fonce avec la profondeur et miroite en surface, la lave se couvre d'une croûte qui se fend, la glace brille
+    const open = n => n === VIDE || n === VAPEUR || n === FEU;
+    wd.fill(0);
+    for (let y = 0, i = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++, i++) {
+        const id = cell[i];
+        if (id !== EAU) wd[x] = 0;
+        if (id === VIDE) { img32[i] = 0; continue; }
+        if (id === FEU || id === LAVE) hot.push(i);
+        let v = (0.86 + (shade[i] / 255) * 0.28) * (i >= floorStart ? 0.38 : 1); // le socle, sous la barre, reste dans l'ombre
+        const up = y > 0 ? cell[i - cols] : VIDE, dn = y + 1 < rows ? cell[i + cols] : PIERRE;
+        let c = BASE[id], a = 255;
+        if (id === FEU) { const k = Math.random(); c = [255, 120 + k * 120, 30 + k * 60]; if ((i & 7) === 0) glows.push(i); }
+        else if (id === LAVE) {
+          // dessous, le cœur qui bouillonne ; en surface, une croûte sombre que des fentes rouges traversent
+          const boil = Math.sin(t * 2.3 + x * 0.7 + y * 0.45 + shade[i] * 0.05) * 0.5 + 0.5;
+          if (up !== LAVE) c = (shade[i] & 7) === 0 ? [255, 120 + fl * 60, 30] : [118 + boil * 40, 34 + boil * 16, 14];
+          else c = [255, 92 + boil * 90 + fl * 26 * (shade[i] / 255), 22 + boil * 30];
+          if ((i & 15) === 0) glows.push(i);
+        }
+        else if (id === VAPEUR) a = 70 + (life[i] & 63);
+        else if (id === EAU) {
+          // plus d'eau au-dessus, plus sombre et plus dense ; la surface accroche la lumière et frissonne
+          const d = (wd[x] = Math.min(255, wd[x] + 1));
+          const k = Math.min(1, d / 16), sh = Math.sin(t * 2 + x * 0.3) * 10;
+          c = [62 - k * 40, 126 + sh - k * 62, 226 - k * 70]; a = 205 + k * 45;
+          if (d === 1 && open(up)) { const gl = 0.5 + 0.5 * Math.sin(t * 3.1 + x * 0.9); c = [150 + gl * 70, 205 + gl * 40, 255]; a = 240; }
+        }
+        else if (id === FLEUR) c = hslToRgb((shade[i] / 255) * 360, 85, 70);
+        else if (id === OR) { const s2 = Math.sin(t * 4 + shade[i]) > 0.95 ? 1.3 : 1; c = [255 * s2, 206 * s2, 72]; if (open(up)) v *= 1.12; }
+        else if (id === PIERRE) {
+          if (open(up) || up === EAU) v *= 1.3; else if (open(dn)) v *= 0.62;
+          if (x > 0 && open(cell[i - 1])) v *= 1.1; else if (x + 1 < cols && open(cell[i + 1])) v *= 0.86;
+        }
+        else if (id === SABLE || id === GRAINE) { if (open(up)) v *= 1.16; else if (up !== EAU) v *= 0.94; }
+        else if (id === GLACE) { if (open(up)) c = [236, 248, 255]; else v *= 0.9 + ((shade[i] >> 5) & 1) * 0.14; }
+        else if (id === PLANTE) { if (open(up)) c = [124, 210, 110]; }
+        img32[i] = (a << 24) | (Math.min(255, c[2] * v) << 16) | (Math.min(255, c[1] * v) << 8) | Math.min(255, c[0] * v);
+      }
     }
     octx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = false;
@@ -329,6 +383,8 @@ export function create(api) {
     for (const i of glows) drawGlow(ctx, fs, (i % cols) * cs, ((i / cols) | 0) * cs, cs * 6, 0.18);
     const gs = glow([255, 220, 120], 16);
     for (const s of sparks) drawGlow(ctx, gs, s.x, s.y, 6, 1 - s.age / 1.2);
+    const es = glow([255, 150, 60], 8);
+    for (const e of embers) { const k = 1 - e.age / e.life; drawGlow(ctx, es, e.x, e.y, 2.2 + k * 1.6, k * (0.6 + 0.4 * Math.sin(t * 17 + e.ph))); }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
   }

@@ -1,5 +1,5 @@
 // Sève — La Serre aux Lianes : des lianes qui cherchent ta lumière, et quatre saisons qui passent sur elles.
-import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, hexToRgb, rgba, mixRgb, hslToRgb, makeCanvas, makeNoise, easeOutBack, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, hexToRgb, rgba, mixRgb, hslToRgb, makeCanvas, makeNoise, easeOutBack, makeLayer, blit, rng } from '../engine.js';
 import { escargot } from '../etres.js';
 
 export const mood = {
@@ -8,10 +8,10 @@ export const mood = {
 };
 
 const SEASONS = [
-  { name: 'printemps', len: 34, grow: 1, top: '#0e2b2a', bot: '#04110d', stem: '#4f9a5a', light: [255, 238, 196] },
-  { name: 'été', len: 32, grow: 0.7, top: '#16301d', bot: '#050f08', stem: '#3f7d3e', light: [255, 214, 150] },
-  { name: 'automne', len: 28, grow: 0.22, top: '#2c1b14', bot: '#0d0805', stem: '#7a5a33', light: [255, 178, 118] },
-  { name: 'hiver', len: 20, grow: 0.03, top: '#16233a', bot: '#060a12', stem: '#5b6573', light: [205, 228, 255] },
+  { name: 'printemps', len: 34, grow: 1, sun: 0.9, top: '#0e2b2a', bot: '#04110d', stem: '#4f9a5a', light: [255, 238, 196] },
+  { name: 'été', len: 32, grow: 0.7, sun: 1, top: '#16301d', bot: '#050f08', stem: '#3f7d3e', light: [255, 214, 150] },
+  { name: 'automne', len: 28, grow: 0.22, sun: 0.8, top: '#2c1b14', bot: '#0d0805', stem: '#7a5a33', light: [255, 178, 118] },
+  { name: 'hiver', len: 20, grow: 0.03, sun: 0.55, top: '#16233a', bot: '#060a12', stem: '#5b6573', light: [205, 228, 255] },
 ].map(s => ({ ...s, topC: hexToRgb(s.top), botC: hexToRgb(s.bot), stemC: hexToRgb(s.stem) }));
 const YEAR = SEASONS.reduce((s, x) => s + x.len, 0);
 const SEG = 5; // longueur d'un segment de liane, en pixels
@@ -69,38 +69,139 @@ export function create(api) {
     return Array.isArray(a) ? mixRgb(a, b, k) : lerp(a, b, k);
   }
 
-  // ——— La serre : armature de fer et vitres, dessinée une fois
+  // ——— La serre, dessinée une fois : sous l'arche, des vitres (chaque carreau sa teinte de vieux verre, et la buée
+  // qui s'amasse au bas de chacun), une ferronnerie en relief ; au pied, le bac de terre et son rebord de planches
+  let shafts = [], groundPts = [], amb = null, ambKey = '', ambT = -9;
+  // l'ambiance — le fond, le jour qui tombe du toit, les rais de soleil, la buée au ras du sol — ne bouge qu'avec les
+  // saisons : peinte dans un calque, repeinte seulement quand sa couleur change (au plus quatre fois par seconde)
+  function buildAmb(top, bot, lc, sun) {
+    if (!amb) amb = makeLayer(engine);
+    const g = amb.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, rgba(top)); bg.addColorStop(1, rgba(bot));
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    const sky = g.createRadialGradient(W * 0.5, H * 0.04, 0, W * 0.5, H * 0.04, Math.max(W, H) * 0.8);
+    sky.addColorStop(0, rgba(lc, 0.08 * sun)); sky.addColorStop(1, rgba(lc, 0));
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    for (const sh of shafts) {
+      const a = sh.a * sun, x1 = sh.x + (groundY - sh.y0) * 0.38, w1 = sh.w * 1.9;
+      const gr = g.createLinearGradient(sh.x, sh.y0, x1, groundY);
+      gr.addColorStop(0, rgba(lc, a)); gr.addColorStop(0.6, rgba(lc, a * 0.4)); gr.addColorStop(1, rgba(lc, 0));
+      g.fillStyle = gr;
+      g.beginPath(); g.moveTo(sh.x - sh.w / 2, sh.y0); g.lineTo(sh.x + sh.w / 2, sh.y0); g.lineTo(x1 + w1 / 2, groundY); g.lineTo(x1 - w1 / 2, groundY); g.closePath(); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    const mist = g.createLinearGradient(0, groundY - H * 0.24, 0, groundY), mc = mixRgb(top, [200, 228, 216], 0.55);
+    mist.addColorStop(0, rgba(mc, 0)); mist.addColorStop(1, rgba(mc, 0.11));
+    g.fillStyle = mist; g.fillRect(0, groundY - H * 0.24, W, H * 0.24);
+  }
   function buildFrame() {
+    amb = null; ambKey = '';
     frame = makeLayer(engine);
-    const g = frame.getContext('2d');
+    const g = frame.getContext('2d'), R = rng(23);
     const cols = Math.max(4, Math.round(W / 190));
-    g.strokeStyle = 'rgba(190,225,210,0.07)';
-    g.lineWidth = 2;
     const archTop = H * 0.06, springY = H * 0.3;
-    for (let i = 0; i <= cols; i++) {
-      const x = (i / cols) * W;
-      const yTop = archTop + (springY - archTop) * Math.pow(Math.abs(i / cols - 0.5) * 2, 2);
-      g.beginPath(); g.moveTo(x, groundY); g.lineTo(x, yTop); g.stroke();
+    const roofY = u => archTop + (springY - archTop) * Math.pow(Math.abs(u - 0.5) * 2, 2);
+    const arch = (dy = 0) => { g.beginPath(); for (let i = 0; i <= 80; i++) { const u = i / 80; if (i) g.lineTo(u * W, roofY(u) + dy); else g.moveTo(0, roofY(0) + dy); } };
+    // au-dessus de l'arche, la charpente reste dans l'ombre
+    arch(); g.lineTo(W, 0); g.lineTo(0, 0); g.closePath();
+    g.fillStyle = 'rgba(1,4,3,0.36)'; g.fill();
+    const bars = [];
+    for (let y = springY + 40; y < groundY - 30; y += 96) bars.push(y);
+    const edges = [0, ...bars, groundY];
+    g.save();
+    arch(); g.lineTo(W, groundY); g.lineTo(0, groundY); g.closePath(); g.clip();
+    for (let i = 0; i < cols; i++) {
+      const x0 = (i / cols) * W, x1 = ((i + 1) / cols) * W;
+      for (let r = 0; r < edges.length - 1; r++) {
+        const y0 = edges[r], y1 = edges[r + 1], k = R();
+        g.fillStyle = rgba(k < 0.12 ? [214, 204, 150] : k < 0.24 ? [150, 210, 232] : [190, 232, 220], 0.006 + R() * 0.016);
+        g.fillRect(x0, y0, x1 - x0, y1 - y0);
+        const fog = g.createLinearGradient(0, lerp(y0, y1, 0.4), 0, y1);
+        fog.addColorStop(0, 'rgba(205,236,228,0)');
+        fog.addColorStop(1, `rgba(205,236,228,${(0.012 + R() * 0.026).toFixed(3)})`);
+        g.fillStyle = fog;
+        g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
-    g.beginPath();
-    for (let i = 0; i <= 80; i++) {
-      const u = i / 80, x = u * W;
-      const y = archTop + (springY - archTop) * Math.pow(Math.abs(u - 0.5) * 2, 2);
-      if (i) g.lineTo(x, y); else g.moveTo(x, y);
-    }
-    g.stroke();
-    g.lineWidth = 1;
-    g.strokeStyle = 'rgba(190,225,210,0.045)';
-    for (let y = springY + 40; y < groundY; y += 70) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    // reflets sur le verre
+    // reflets en biais sur le verre
     g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < cols; i++) {
       const x = (i / cols) * W + 18;
       const grd = g.createLinearGradient(x, 0, x + 60, H * 0.6);
-      grd.addColorStop(0, 'rgba(200,240,230,0.035)');
+      grd.addColorStop(0, 'rgba(200,240,230,0.04)');
       grd.addColorStop(1, 'rgba(200,240,230,0)');
       g.fillStyle = grd;
       g.beginPath(); g.moveTo(x, H * 0.12); g.lineTo(x + 26, H * 0.12); g.lineTo(x + 80, H * 0.75); g.lineTo(x + 54, H * 0.75); g.fill();
+    }
+    g.restore();
+    // la ferronnerie : un fer sombre, avec un fil de lumière sur l'arête éclairée
+    const iron = (w, path) => {
+      g.lineWidth = w; g.strokeStyle = 'rgba(2,8,6,0.3)'; path(0); g.stroke();
+      g.lineWidth = Math.max(0.8, w * 0.32); g.strokeStyle = 'rgba(198,236,222,0.11)'; path(-w * 0.3); g.stroke();
+    };
+    for (let i = 0; i <= cols; i++) {
+      const x = (i / cols) * W, yTop = roofY(i / cols);
+      iron(3, o => { g.beginPath(); g.moveTo(x + o, groundY); g.lineTo(x + o, yTop); });
+    }
+    for (const y of bars) iron(1.6, o => { g.beginPath(); g.moveTo(0, y + o); g.lineTo(W, y + o); });
+    iron(4, o => arch(o));
+    iron(2, o => arch(8 + o));
+    // des rivets aux croisements
+    g.fillStyle = 'rgba(198,236,222,0.12)';
+    for (let i = 0; i <= cols; i++) for (const y of bars) { g.beginPath(); g.arc((i / cols) * W - 0.6, y - 0.6, 1.5, 0, TAU); g.fill(); }
+
+    // le bac : la terre, quelques cailloux, une lisière de mousse, et le rebord de planches
+    groundPts = [];
+    for (let x = 0; x <= W + 10; x += 10) groundPts.push(x, groundY + noise.n2(x * 0.01, 3) * 5);
+    const gy = x => groundY + noise.n2(x * 0.01, 3) * 5, by = groundY + Math.max(9, (H - groundY) * 0.34);
+    g.fillStyle = '#140d09';
+    g.beginPath(); g.moveTo(0, H);
+    for (let i = 0; i < groundPts.length; i += 2) g.lineTo(groundPts[i], groundPts[i + 1]);
+    g.lineTo(W, H); g.closePath(); g.fill();
+    for (let i = 0; i < W / 2.5; i++) {
+      const x = R() * W, y0 = gy(x);
+      g.fillStyle = R() < 0.5 ? 'rgba(84,60,40,0.55)' : 'rgba(0,0,0,0.45)';
+      g.fillRect(x, y0 + 1 + R() * (by - y0), 1.2, 1.2);
+    }
+    const wood = g.createLinearGradient(0, by, 0, H);
+    wood.addColorStop(0, '#4b3322'); wood.addColorStop(1, '#1a110a');
+    g.fillStyle = wood; g.fillRect(0, by, W, H - by);
+    g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 1;
+    for (let k = 0; k < 4; k++) {
+      const y = by + 4 + k * ((H - by - 6) / 4);
+      g.beginPath();
+      for (let x = 0; x <= W; x += 16) { const yy = y + noise.n2(x * 0.02, k * 7 + 1) * 1.3; if (x) g.lineTo(x, yy); else g.moveTo(x, yy); }
+      g.stroke();
+    }
+    for (let x = 40 + R() * 90; x < W; x += 130 + R() * 90) {
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, by, 1.5, H - by);
+      g.fillStyle = 'rgba(255,220,170,0.07)'; g.fillRect(x + 1.5, by, 1, H - by);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(0, by - 1.5, W, 1.5);
+    g.fillStyle = 'rgba(255,214,160,0.2)'; g.fillRect(0, by, W, 1.2);
+    for (let i = 0; i < W / 36; i++) {
+      const x = R() * W, y = gy(x) + 1.5 + R() * 3, rx = 1.4 + R() * 2.6, ry = rx * (0.55 + R() * 0.2), c = 64 + R() * 54;
+      g.fillStyle = `rgb(${c | 0},${(c * 0.92) | 0},${(c * 0.84) | 0})`;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(255,245,225,0.22)';
+      g.beginPath(); g.ellipse(x - rx * 0.25, y - ry * 0.35, rx * 0.45, ry * 0.35, 0, 0, TAU); g.fill();
+    }
+    g.strokeStyle = 'rgba(82,132,70,0.6)'; g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 0; i < W / 4; i++) {
+      const x = R() * W, y = gy(x) + 0.5, h = 1.5 + R() * 3.5, a = -Math.PI / 2 + (R() - 0.5) * 1;
+      g.moveTo(x, y); g.lineTo(x + Math.cos(a) * h, y + Math.sin(a) * h);
+    }
+    g.stroke();
+    // des rais de soleil qui tombent du toit, en biais
+    shafts = [];
+    const ns = Math.max(3, Math.round(W / 260));
+    for (let i = 0; i < ns; i++) {
+      const x = W * ((i + 0.2 + R() * 0.6) / ns) - (groundY - springY) * 0.2;
+      shafts.push({ x, y0: roofY(clamp(x / W, 0, 1)), w: 26 + R() * 60, a: 0.024 + R() * 0.03 });
     }
   }
 
@@ -404,9 +505,16 @@ export function create(api) {
     if (v.kind === 'vrille') {
       ctx.strokeStyle = rgba(mixRgb(stemC, [200, 255, 190], 0.15), 0.85 * alpha);
       ctx.lineWidth = 1;
+      // une courbe lisse qui passe par le milieu des segments : la spirale reste ronde, même serrée
       ctx.beginPath();
-      for (let i = 0; i < n; i++) { const p = v.pts[i]; const x = p.x + sway(v, i, t); if (i) ctx.lineTo(x, p.y); else ctx.moveTo(x, p.y); }
-      ctx.lineTo(v.tip.x + sway(v, n, t), v.tip.y);
+      let px = v.pts[0].x + sway(v, 0, t), py = v.pts[0].y;
+      ctx.moveTo(px, py);
+      for (let i = 1; i < n; i++) {
+        const p = v.pts[i], x = p.x + sway(v, i, t);
+        ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + p.y) / 2);
+        px = x; py = p.y;
+      }
+      ctx.quadraticCurveTo(px, py, v.tip.x + sway(v, n, t), v.tip.y);
       ctx.stroke();
       return;
     }
@@ -431,6 +539,14 @@ export function create(api) {
     ctx.lineTo(v.tip.x + sway(v, n, t), v.tip.y);
     for (let i = Rr.length - 2; i >= 0; i -= 2) ctx.lineTo(Rr[i], Rr[i + 1]);
     ctx.fill();
+    // un fil de lumière le long de la tige : elle s'arrondit
+    if (v.wmax > 3 && n > 3) {
+      ctx.strokeStyle = `rgba(236,255,214,${(0.2 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let i = 0; i < L.length; i += 4) { const x = lerp(L[i], Rr[i], 0.3), y = lerp(L[i + 1], Rr[i + 1], 0.3); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+      ctx.stroke();
+    }
   }
 
   function drawLeaves(ctx, t, se) {
@@ -450,15 +566,27 @@ export function create(api) {
         arr.push([v, l, easeOutBack(g)]);
       }
     }
+    const shade = new Path2D(), ribs = new Path2D();
     for (const [key, arr] of groups) {
       ctx.fillStyle = `rgba(${key},0.92)`;
       ctx.beginPath();
       for (const [v, l, g] of arr) {
-        const p = leafPos(v, l, t);
-        leafPath(ctx, p.x, p.y, p.a, l.size * g);
+        const p = leafPos(v, l, t), s = l.size * g;
+        leafPath(ctx, p.x, p.y, p.a, s);
+        // une moitié dans l'ombre, la nervure au milieu : la feuille se plie et prend du volume
+        const c = Math.cos(p.a), si = Math.sin(p.a);
+        shade.moveTo(p.x, p.y);
+        shade.quadraticCurveTo(p.x + c * s * 0.5 + si * s * 0.42, p.y + si * s * 0.5 - c * s * 0.42, p.x + c * s, p.y + si * s);
+        shade.closePath();
+        if (s > 9) { ribs.moveTo(p.x, p.y); ribs.lineTo(p.x + c * s * 0.82, p.y + si * s * 0.82); }
       }
       ctx.fill();
     }
+    ctx.fillStyle = 'rgba(0,14,6,0.26)';
+    ctx.fill(shade);
+    ctx.strokeStyle = 'rgba(226,255,206,0.2)';
+    ctx.lineWidth = 0.7;
+    ctx.stroke(ribs);
   }
   function leafPath(ctx, x, y, a, s) {
     const c = Math.cos(a), si = Math.sin(a);
@@ -474,8 +602,9 @@ export function create(api) {
     if (g <= 0.02) return;
     const s = f.size * g, rot = f.rot + Math.sin(t * 0.6 + f.ph) * 0.15;
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, glow(f.c.map(Math.round), 32), f.x, f.y, s * 2, 0.17);
+    drawGlow(ctx, glow(f.c.map(Math.round), 32), f.x, f.y, s * 1.8, 0.11);
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     if (f.type === 'rosace') {
       // rose de Grandi : r = cos(kθ)
       ctx.fillStyle = rgba(f.c, 0.92);
@@ -488,8 +617,20 @@ export function create(api) {
         if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       ctx.fill();
+      // le cœur de la corolle, plus clair : les pétales se creusent
+      ctx.fillStyle = rgba(mixRgb(f.c, [255, 250, 236], 0.42), 0.9);
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * TAU;
+        const r = s * 0.5 * (0.25 + 0.75 * Math.abs(Math.cos((f.k * a) / 2)));
+        const x = f.x + Math.cos(a + rot) * r, y = f.y + Math.sin(a + rot) * r;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.fill();
       ctx.fillStyle = 'rgba(255,236,170,0.95)';
       ctx.beginPath(); ctx.arc(f.x, f.y, s * 0.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(150,96,30,0.55)';
+      for (let i = 0; i < 6; i++) { const a = rot + i * 1.047; ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * s * 0.11, f.y + Math.sin(a) * s * 0.11, Math.max(0.6, s * 0.035), 0, TAU); ctx.fill(); }
     } else if (f.type === 'cloche') {
       ctx.fillStyle = rgba(f.c, 0.9);
       const bx = f.x + Math.sin(t * 1.2 + f.ph) * 2, by = f.y + s * 0.4;
@@ -499,6 +640,11 @@ export function create(api) {
       ctx.lineTo(bx - s * 0.55, by + s * 1.05);
       ctx.bezierCurveTo(bx - s * 0.8, by + s * 0.9, bx - s * 0.9, by - s * 0.2, f.x, f.y);
       ctx.fill();
+      // l'ombre dans la cloche, et un reflet sur son flanc
+      ctx.fillStyle = rgba(mixRgb(f.c, [20, 6, 24], 0.55), 0.85);
+      ctx.beginPath(); ctx.ellipse(bx, by + s * 1.02, s * 0.5, s * 0.14, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,250,240,0.32)'; ctx.lineWidth = Math.max(0.7, s * 0.07);
+      ctx.beginPath(); ctx.moveTo(f.x - s * 0.08, f.y + s * 0.12); ctx.quadraticCurveTo(bx - s * 0.62, by + s * 0.25, bx - s * 0.42, by + s * 0.9); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,240,200,0.8)';
       ctx.lineWidth = 0.8;
       ctx.beginPath(); ctx.moveTo(bx, by + s); ctx.lineTo(bx, by + s * 1.6); ctx.stroke();
@@ -513,29 +659,43 @@ export function create(api) {
         if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       ctx.fill();
+      ctx.fillStyle = rgba(mixRgb(f.c, [255, 255, 255], 0.3), 0.85);
+      ctx.beginPath();
+      for (let i = 0; i <= n; i++) {
+        const a = rot + (i / n) * TAU, r = i % 2 ? s * 0.2 : s * 0.6;
+        const x = f.x + Math.cos(a) * r, y = f.y + Math.sin(a) * r;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.fill();
       ctx.fillStyle = rgba(mixRgb(f.c, [255, 255, 255], 0.6), 0.95);
       ctx.beginPath(); ctx.arc(f.x, f.y, s * 0.22, 0, TAU); ctx.fill();
     } else {
-      // anémone extravagante : des filaments qui ondulent, terminés par des perles de lumière
-      const nF = 16;
-      ctx.strokeStyle = rgba(f.c, 0.75);
-      ctx.lineWidth = 0.9;
+      // la passiflore : dix tépales, une couronne de filaments rayés qui ondulent, et le cœur en croix
+      ctx.fillStyle = rgba(mixRgb(f.c, [255, 255, 255], 0.18), 0.8);
       ctx.beginPath();
-      const tips = [];
+      for (let i = 0; i < 10; i += 2) leafPath(ctx, f.x, f.y, rot + (i / 10) * TAU, s * 1.05);
+      ctx.fill();
+      ctx.fillStyle = rgba(mixRgb(f.c, [40, 60, 30], 0.25), 0.8);
+      ctx.beginPath();
+      for (let i = 1; i < 10; i += 2) leafPath(ctx, f.x, f.y, rot + (i / 10) * TAU, s * 0.95);
+      ctx.fill();
+      const nF = 24, inner = new Path2D(), outer = new Path2D();
       for (let i = 0; i < nF; i++) {
-        const a = rot + (i / nF) * TAU;
-        const wob = Math.sin(t * 1.5 + i + f.ph) * 0.35;
-        const mx = f.x + Math.cos(a + wob) * s * 0.6, my = f.y + Math.sin(a + wob) * s * 0.6;
-        const ex = f.x + Math.cos(a + wob * 1.6) * s * 1.25, ey = f.y + Math.sin(a + wob * 1.6) * s * 1.25;
-        ctx.moveTo(f.x, f.y);
-        ctx.quadraticCurveTo(mx, my, ex, ey);
-        tips.push(ex, ey);
+        const a = rot + (i / nF) * TAU, wob = Math.sin(t * 1.5 + i * 0.7 + f.ph) * 0.18;
+        const mx = f.x + Math.cos(a + wob * 0.5) * s * 0.42, my = f.y + Math.sin(a + wob * 0.5) * s * 0.42;
+        const ex = f.x + Math.cos(a + wob) * s * 0.9, ey = f.y + Math.sin(a + wob) * s * 0.9;
+        inner.moveTo(f.x + Math.cos(a) * s * 0.14, f.y + Math.sin(a) * s * 0.14); inner.lineTo(mx, my);
+        outer.moveTo(mx, my); outer.lineTo(ex, ey);
       }
-      ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter';
-      const sp = glow(f.c.map(Math.round), 12);
-      for (let i = 0; i < tips.length; i += 2) drawGlow(ctx, sp, tips[i], tips[i + 1], 4, 0.6);
-      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = Math.max(0.6, s * 0.05);
+      ctx.strokeStyle = rgba(mixRgb(f.c, [30, 8, 40], 0.6), 0.95); ctx.stroke(inner);
+      ctx.strokeStyle = rgba(mixRgb(f.c, [255, 255, 255], 0.62), 0.92); ctx.stroke(outer);
+      ctx.fillStyle = 'rgba(170,210,120,0.95)';
+      ctx.beginPath(); ctx.arc(f.x, f.y, s * 0.13, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,214,90,0.95)';
+      for (let i = 0; i < 5; i++) { const a = rot * 0.5 + (i / 5) * TAU; ctx.beginPath(); ctx.ellipse(f.x + Math.cos(a) * s * 0.2, f.y + Math.sin(a) * s * 0.2, Math.max(0.8, s * 0.07), Math.max(0.5, s * 0.035), a, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = 'rgba(90,40,70,0.9)';
+      for (let i = 0; i < 3; i++) { const a = -rot * 0.4 + (i / 3) * TAU; ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * s * 0.09, f.y + Math.sin(a) * s * 0.09, Math.max(0.6, s * 0.045), 0, TAU); ctx.fill(); }
     }
     ctx.globalAlpha = 1;
   }
@@ -610,6 +770,7 @@ export function create(api) {
       ctx.globalCompositeOperation = 'lighter';
       drawGlow(ctx, glow([170, 255, 170], 16), tx, ty, 9, 0.25 + 0.2 * Math.sin(t * 3));
       ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -640,6 +801,7 @@ export function create(api) {
     ctx.globalCompositeOperation = 'lighter';
     drawGlow(ctx, glow([255, 200, 90], 64), sf.x, sf.y, sf.R * 2.4, 0.25 * fade);
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     // le disque sombre, puis les graines qui dessinent les spirales de Fibonacci (21, 34, 55…)
     const dk = clamp(sf.age / 1.2, 0, 1);
     ctx.fillStyle = `rgba(38,20,8,${0.96 * fade})`;
@@ -665,25 +827,27 @@ export function create(api) {
   function draw(ctx, t) {
     const se = seasonAt(clock);
     const top = blend('topC', se), bot = blend('botC', se), stemC = blend('stemC', se), lc = blend('light', se);
-    const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, rgba(top));
-    bg.addColorStop(1, rgba(bot));
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    const sun = blend('sun', se), key = [...top, ...bot, ...lc].map(v => Math.round(v / 2)).join() + '|' + Math.round(sun * 50);
+    if (!amb || (key !== ambKey && t - ambT > 0.25)) { buildAmb(top, bot, lc, sun); ambKey = key; ambT = t; }
+    blit(ctx, amb);
     blit(ctx, frame);
+    // en hiver, le givre borde la terre
+    if (se.i === 3 || (se.i === 2 && se.p > 0.85)) {
+      const fk = se.i === 3 ? smoothstep(0, 0.2, se.p) * (1 - smoothstep(0.8, 1, se.p)) : 0;
+      if (fk > 0.01) {
+        ctx.strokeStyle = `rgba(232,242,255,${(0.75 * fk).toFixed(3)})`; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i < groundPts.length; i += 2) { if (i) ctx.lineTo(groundPts[i], groundPts[i + 1]); else ctx.moveTo(groundPts[i], groundPts[i + 1]); }
+        ctx.stroke();
+      }
+    }
 
     // halo de la lumière, derrière les plantes
     ctx.globalCompositeOperation = 'lighter';
     drawGlow(ctx, glow(lc.map(Math.round), 64), light.x, light.y, 170 + light.hold * 140, 0.28 + light.hold * 0.25);
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
 
-    // sol
-    ctx.fillStyle = rgba(mixRgb(bot, [10, 7, 5], 0.6));
-    ctx.beginPath();
-    ctx.moveTo(0, H);
-    for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, groundY + noise.n2(x * 0.01, 3) * 5);
-    ctx.lineTo(W, H);
-    ctx.fill();
     snail.draw(ctx, t, snailEnv());
 
     for (const c of croziers) drawCrozier(ctx, c, t, se);

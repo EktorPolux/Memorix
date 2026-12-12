@@ -345,6 +345,7 @@ export function create(api) {
     const eg = ctx.createRadialGradient(ex - Re * 0.4, ey - Re * 0.2, Re * 0.1, ex, ey, Re);
     eg.addColorStop(0, '#5fa8ff'); eg.addColorStop(0.6, '#1d5c9a'); eg.addColorStop(1, '#06162c');
     ctx.fillStyle = eg;
+    ctx.globalAlpha = k;
     ctx.beginPath(); ctx.arc(ex, ey, Re, 0, TAU); ctx.fill();
     ctx.globalCompositeOperation = 'lighter';
     const oval = 0.35 + act * 0.5;
