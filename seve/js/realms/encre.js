@@ -11,7 +11,6 @@
 // montre — une carte des déplacements, composée geste après geste par la transformation inverse. L'encre ancienne
 // s'adoucit à peine, elle reste, et le coût ne grandit plus.
 import { TAU, clamp, glow, drawGlow, makeLayer, blit, makeCanvas, rgba, mixRgb, makeNoise } from '../engine.js';
-import { koi } from '../etres.js';
 
 export const mood = {
   root: 130.81, scale: 'hirajoshi', wave: 'sine', chord: [0, 7, 15], pad: 0.04, cutoff: 900, lfo: 0.02,
@@ -33,21 +32,25 @@ const PAPER = [238, 230, 214];
 
 export function create(api) {
   const { audio, secrets, engine } = api;
-  const carp = koi(); // sous l'encre, de temps en temps, une carpe passe
   const q = engine.quality;
   const noise = makeNoise(77);
   let W = api.W, H = api.H;
-  let layer = null, dirty = true;
+  let layer = null;
+  // ce qui est à repeindre : rien (null), tout ('all'), ou un rectangle [x0, y0, x1, y1] — un trait de doigt ne déplace
+  // l'encre que près de lui, on ne repeint donc que là, en pleine résolution : l'encre reste nette pendant le geste
+  let dmg = 'all';
+  const damageAll = () => { dmg = 'all'; };
+  const damage = (x0, y0, x1, y1) => {
+    if (dmg === 'all') return;
+    dmg = dmg ? [Math.min(dmg[0], x0), Math.min(dmg[1], y0), Math.max(dmg[2], x1), Math.max(dmg[3], y1)] : [x0, y0, x1, y1];
+  };
   const drops = []; // { ink: indice ou -1 pour l'eau claire, c: couleur, pts: [x0, y0, x1, y1, …] }
-  const ripples = [], specks = [];
+  const ripples = [];
   let inkIdx = 0, holdDrop = null, stroke = null, printFx = null, comb = 0;
   let ringAt = null, ringCount = 0, total = 0, lastWater = true, idleDrop = 0;
   // un budget de points ; la précision : un contour suit sa vraie courbe à EPS pixel près (dix fois moins hors de l'écran)
   const small = engine.coarse || q < 0.8;
   const BUDGET = small ? 10000 : 16000, EPS = small ? 0.4 : 0.3, MAXL = small ? 56 : 44, MINE = 0.9;
-  // pendant un geste, l'encre se peint en demi-résolution (quatre fois moins de pixels) ; dès que le doigt se lève,
-  // elle redevient parfaitement nette
-  let low = null, active = 0, lowShown = false;
   let pend = null;
   const baseR = () => clamp(Math.min(W, H) * 0.05, 18, 44);
   // la mémoire de l'eau : { c, g, w, h, s (pixels par pixel CSS), img, A (ce qu'elle montre), S (l'image d'origine),
@@ -173,7 +176,6 @@ export function create(api) {
       o[0] = cx + dx * k; o[1] = cy + dy * k;
     };
     for (const d of drops) if (d !== except) warp(d, map);
-    for (const s of specks) { map(s.x, s.y, tmp); s.x = tmp[0]; s.y = tmp[1]; }
     if (mem) memDrop(cx, cy, R2);
   }
   // l'inverse : z ← c + (z − c)·√(1 − r²/|z − c|²) ; sous la nouvelle goutte, rien ne se voit. La poussée porte loin
@@ -225,7 +227,7 @@ export function create(api) {
       if (b && (b[2] < bx0 || b[0] > bx1 || b[3] < by0 || b[1] > by1)) continue;
       warp(d, map);
     }
-    for (const s of specks) { map(s.x, s.y, tmp); s.x = tmp[0]; s.y = tmp[1]; }
+    damage(bx0 - 8, by0 - 8, bx1 + 8, by1 + 8);
     if (mem) memStroke(x0, y0, ux, uy, L, z, s2, bx0, by0, bx1, by1);
   }
   // le trait sur la mémoire. L'inverse d'une poussée douce : deux pas de point fixe (la poussée est bornée, ils
@@ -283,7 +285,7 @@ export function create(api) {
     const d = { ink, c: inkColor(ink), pts: circle(cx, cy, R), bb: [cx - R, cy - R, cx + R, cy + R] };
     drops.push(d);
     trim();
-    dirty = true;
+    damageAll();
     return d;
   }
   // trop de points : d'abord ce qui ne se voit pas (gouttes poussées hors de la cuve, ou cachées sous une goutte qui la
@@ -335,6 +337,7 @@ export function create(api) {
     if (count() <= BUDGET) return;
     cleanup();
     if (count() > BUDGET) memBake();
+    damageAll();
   }
 
   // ——— Gestes
@@ -394,11 +397,7 @@ export function create(api) {
     if (mem) { memFlush(); g.imageSmoothingEnabled = true; g.drawImage(paperOf(mem), -mem.M, -mem.M, W + 2 * mem.M, H + 2 * mem.M); }
     for (const d of drops) {
       g.fillStyle = rgba(d.ink < 0 ? PAPER : mixRgb(INKS[d.ink].paper, d.c.map(v => v * 0.25), 0.15));
-      g.beginPath();
-      const p = d.pts;
-      g.moveTo(p[0], p[1]);
-      for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
-      g.closePath();
+      contour(g, d.pts);
       g.fill();
     }
     // le grain du papier, et sa marge
@@ -435,7 +434,7 @@ export function create(api) {
     audio.note(1, { type: 'soft', vel: 0.08, dur: 2.4, send: 0.6 });
   }
 
-  // ——— Le décor vivant : des paillettes d'or qui flottent, et le reflet de la lune qui glisse sur l'eau
+  // ——— Le reflet de la lune, qui glisse sur l'eau
   function resize(w, h) {
     const sx = w / (W || w), sy = h / (H || h);
     if (sx !== 1 || sy !== 1) for (const d of drops) for (let i = 0; i < d.pts.length; i += 2) { d.pts[i] *= sx; d.pts[i + 1] *= sy; }
@@ -447,8 +446,7 @@ export function create(api) {
       mem.g.save(); mem.g.setTransform(1, 0, 0, 1, 0, 0); mem.g.imageSmoothingEnabled = true; mem.g.drawImage(old, 0, 0, mem.w, mem.h); mem.g.restore();
       memRead(mem);
     }
-    dirty = true;
-    if (!specks.length) for (let i = 0; i < 26; i++) specks.push({ x: Math.random() * W, y: Math.random() * H, s: 0.6 + Math.random() * 1.4, ph: Math.random() * TAU });
+    damageAll();
   }
   resize(W, H);
 
@@ -466,7 +464,7 @@ export function create(api) {
     if (typeof saved.m === 'string' && saved.m.startsWith('data:image/')) {
       mem = memNew();
       const im = new Image(), m0 = mem;
-      im.onload = () => { if (mem !== m0) return; mem.g.save(); mem.g.setTransform(1, 0, 0, 1, 0, 0); mem.g.drawImage(im, 0, 0, mem.w, mem.h); mem.g.restore(); memRead(mem); dirty = true; };
+      im.onload = () => { if (mem !== m0) return; mem.g.save(); mem.g.setTransform(1, 0, 0, 1, 0, 0); mem.g.drawImage(im, 0, 0, mem.w, mem.h); mem.g.restore(); memRead(mem); damageAll(); };
       im.src = saved.m;
     }
   } else {
@@ -503,20 +501,21 @@ export function create(api) {
     bg.addColorStop(0, '#0b1020'); bg.addColorStop(1, '#04060d');
     return bg;
   }
-  function fillDrop(g, d, bg, soft) {
-    g.fillStyle = d.ink < 0 ? bg : rgba(d.c);
+  // le contour est tracé en courbes qui passent par le milieu de ses segments : plus de facettes, plus de liseré, et
+  // pas un point de plus (les pointes fines, faites de segments très courts, restent fines)
+  function contour(g, p) {
+    const n = p.length >> 1;
     g.beginPath();
-    const p = d.pts;
-    g.moveTo(p[0], p[1]);
-    for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
-    g.closePath();
-    if (soft) {
-      // l'encre boit un peu l'eau qui la borde : un liseré diffus, de sa couleur, déborde sur l'anneau voisin
-      g.strokeStyle = g.fillStyle;
-      g.globalAlpha = 0.26; g.lineWidth = 3.2; g.stroke();
-      g.globalAlpha = 0.4; g.lineWidth = 1.6; g.stroke();
-      g.globalAlpha = 1;
+    g.moveTo((p[2 * n - 2] + p[0]) / 2, (p[2 * n - 1] + p[1]) / 2);
+    for (let i = 0; i < n; i++) {
+      const x = p[2 * i], y = p[2 * i + 1], j = (i + 1) % n;
+      g.quadraticCurveTo(x, y, (x + p[2 * j]) / 2, (y + p[2 * j + 1]) / 2);
     }
+    g.closePath();
+  }
+  function fillDrop(g, d, bg) {
+    g.fillStyle = d.ink < 0 ? bg : rgba(d.c);
+    contour(g, d.pts);
     g.fill();
   }
 
@@ -559,24 +558,26 @@ export function create(api) {
     memRead(mem);
   }
 
-  function render(half) {
-    let g;
-    if (half) {
-      const dpr = (engine.dpr || 1) * 0.5, w = Math.max(1, Math.round(W * dpr)), h = Math.max(1, Math.round(H * dpr));
-      if (!low || low.width !== w || low.height !== h) low = makeCanvas(w, h);
-      g = low.getContext('2d', { alpha: false });
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    } else {
-      if (!layer || layer.width !== engine.canvas.width || layer.height !== engine.canvas.height) layer = makeLayer(engine, true);
-      g = layer.getContext('2d');
+  function render(box) {
+    if (!layer || layer.width !== engine.canvas.width || layer.height !== engine.canvas.height) { layer = makeLayer(engine, true); box = null; }
+    const g = layer.getContext('2d'), bg = water(g);
+    g.save();
+    if (box) {
+      // calé sur les pixels de l'écran, pour qu'aucune couture ne se voie au bord du rectangle
+      const dpr = engine.dpr || 1, x0 = Math.floor(Math.max(0, box[0]) * dpr) / dpr, y0 = Math.floor(Math.max(0, box[1]) * dpr) / dpr;
+      const x1 = Math.ceil(Math.min(W, box[2]) * dpr) / dpr, y1 = Math.ceil(Math.min(H, box[3]) * dpr) / dpr;
+      if (x1 <= x0 || y1 <= y0) { g.restore(); return; }
+      g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+      box = [x0 - 4, y0 - 4, x1 + 4, y1 + 4];
     }
-    const bg = water(g);
     if (mem) { memFlush(); g.imageSmoothingEnabled = true; g.drawImage(mem.c, -mem.M, -mem.M, W + 2 * mem.M, H + 2 * mem.M); }
     else { g.fillStyle = bg; g.fillRect(0, 0, W, H); }
-    // au repos, l'image pleine résolution : chaque goutte y diffuse un peu dans l'eau ; pendant le geste, la demi-résolution
-    // est déjà douce d'elle-même
-    for (const d of drops) fillDrop(g, d, bg, !half);
-    dirty = false;
+    for (const d of drops) {
+      const b = d.bb;
+      if (box && b && (b[2] < box[0] || b[0] > box[2] || b[3] < box[1] || b[1] > box[3])) continue;
+      fillDrop(g, d, bg);
+    }
+    g.restore();
   }
 
   let lastLabel = '';
@@ -586,18 +587,13 @@ export function create(api) {
       const c = combQ.shift();
       pushStroke(c[0], c[1], c[2], c[3], c[4], c[5]);
       if (!combQ.length) trim();
-      dirty = true;
-      active = 0.18;
     }
-    carp.update(dt, t, { W, H, ripple: (x, y) => { if (ripples.length < 12) ripples.push({ x, y, r: 3, t: 0 }); } });
     if (pend) {
       // un doigt rapide entraîne moins d'encre qu'un doigt lent : le pas est borné, la courbe reste sage
       const sg = clamp(Math.min(W, H) * 0.055, 20, 50), l = Math.hypot(pend.x1 - pend.x0, pend.y1 - pend.y0);
       if (l > 0.5) {
         pushStroke(pend.x0, pend.y0, pend.x1, pend.y1, Math.min(l * 0.95, sg * 0.75), sg);
         trim();
-        dirty = true;
-        active = 0.18;
         if (Math.random() < 0.12) audio.noise({ freq: 1200 + Math.random() * 600, q: 1, dur: 0.25, vel: 0.016, type: 'bandpass' });
       }
       pend = null;
@@ -609,15 +605,10 @@ export function create(api) {
       holdDrop.d.pts = circle(holdDrop.x, holdDrop.y, R);
       holdDrop.d.bb = [holdDrop.x - R, holdDrop.y - R, holdDrop.x + R, holdDrop.y + R];
       if (engine.frame % 6 === 0) trim();
-      dirty = true;
-      active = 0.18;
+      // la goutte qui grandit pousse tout, mais surtout près d'elle : on repeint autour, et tout l'écran de temps en temps
+      if (engine.frame % 8 === 0) damageAll(); else damage(holdDrop.x - R * 4, holdDrop.y - R * 4, holdDrop.x + R * 4, holdDrop.y + R * 4);
     }
     for (let i = ripples.length - 1; i >= 0; i--) { ripples[i].t += dt; if (ripples[i].t > 1.8) ripples.splice(i, 1); }
-    for (const s of specks) {
-      s.x += noise.n2(s.y * 0.004, t * 0.05 + s.ph) * 9 * dt;
-      s.y += noise.n2(s.x * 0.004 + 7, t * 0.05 + s.ph) * 7 * dt;
-      if (s.x < -10) s.x = W + 10; if (s.x > W + 10) s.x = -10; if (s.y < -10) s.y = H + 10; if (s.y > H + 10) s.y = -10;
-    }
     // quand on ne touche plus à rien, la mer se dépose elle-même une goutte, de loin en loin
     if (engine.idle() > 14) {
       idleDrop -= dt;
@@ -625,7 +616,7 @@ export function create(api) {
     } else idleDrop = 2;
     if (printFx) {
       printFx.t += dt;
-      if (!printFx.cleared && printFx.t > 0.7) { printFx.cleared = true; drops.length = 0; mem = null; ringAt = null; dirty = true; }
+      if (!printFx.cleared && printFx.t > 0.7) { printFx.cleared = true; drops.length = 0; mem = null; ringAt = null; damageAll(); }
       if (printFx.t > 4.4) printFx = null;
     }
     const lb = `${total} goutte${total > 1 ? 's' : ''} · ${inkIdx < 0 ? 'eau claire' : 'encre ' + INKS[inkIdx].name}`;
@@ -633,15 +624,8 @@ export function create(api) {
   }
 
   function draw(ctx, t) {
-    active = Math.max(0, active - 1 / 60);
-    if (active > 0) {
-      if (dirty || !lowShown) { render(true); lowShown = true; }
-      ctx.drawImage(low, 0, 0, W, H);
-    } else {
-      if (dirty || lowShown || !layer) { render(false); lowShown = false; }
-      blit(ctx, layer);
-    }
-    carp.draw(ctx, t, { alpha: 0.4 });
+    if (dmg || !layer) { render(dmg === 'all' ? null : dmg); dmg = null; }
+    blit(ctx, layer);
     // le reflet de la lune, qui glisse lentement sur l'eau, et le bord des gouttes qui frémit encore
     ctx.globalCompositeOperation = 'lighter';
     const mx = W * (0.5 + 0.3 * Math.sin(t * 0.03)), my = H * (0.36 + 0.08 * Math.cos(t * 0.021));
@@ -656,8 +640,6 @@ export function create(api) {
         ctx.beginPath(); ctx.arc(r.x, r.y, r.r + k * 110 + j * 14, 0, TAU); ctx.stroke();
       }
     }
-    const gold = glow([255, 214, 140], 8);
-    for (const s of specks) drawGlow(ctx, gold, s.x, s.y, s.s * 2.4, 0.35 + 0.25 * Math.sin(t * 1.3 + s.ph));
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     // le tirage : la feuille se pose, puis se relève en emportant le motif
