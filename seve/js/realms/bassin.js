@@ -27,7 +27,7 @@ export function create(api) {
 
   let W = api.W, H = api.H, cx = 0, cy = 0, R = 1;
   const bear = tardigrade(); // un ourson d'eau traverse parfois la goutte
-  let trail = null, tctx = null, D = 0, dprT = 1;
+  let trail = null, tctx = null, D = 0, dprT = 1, fadeG = null, dust = null;
   let era = 0, eraT = 0, trans = 1, eraName = '';
   let drops = 0, dropLog = [], labelTaps = [], lucaT = -1;
   let well = null, rainbow = false;
@@ -73,6 +73,18 @@ export function create(api) {
     tctx = trail.getContext('2d');
     tctx.fillStyle = '#030c10';
     tctx.fillRect(0, 0, D, D);
+    // le fondu du sillage n'est pas le même partout : au centre, la lumière froide de la lampe monte à travers la lame ;
+    // vers le bord du champ, tout s'assombrit plus vite. Le sillage lui-même dessine ainsi la profondeur du microscope.
+    fadeG = tctx.createRadialGradient(D / 2, D / 2, 0, D / 2, D / 2, D / 2);
+    fadeG.addColorStop(0, 'rgba(7,26,32,0.24)');
+    fadeG.addColorStop(0.62, 'rgba(3,12,16,0.27)');
+    fadeG.addColorStop(1, 'rgba(1,4,6,0.5)');
+    // quelques poussières posées sur la lame, immobiles
+    dust = new Path2D();
+    for (let k = 0; k < 34; k++) {
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * R * 0.97, sz = 0.8 + Math.random() * Math.random() * 1.8;
+      dust.rect(cx + Math.cos(a) * r, cy + Math.sin(a) * r, sz, sz * (0.6 + Math.random() * 0.8));
+    }
   }
   resize(W, H);
 
@@ -184,14 +196,20 @@ export function create(api) {
     // la trace : on efface lentement, pour que le mouvement laisse un sillage
     tctx.setTransform(1, 0, 0, 1, 0, 0);
     tctx.globalCompositeOperation = 'source-over';
-    tctx.fillStyle = 'rgba(3,12,16,0.26)';
+    tctx.fillStyle = fadeG;
     tctx.fillRect(0, 0, D, D);
     tctx.globalCompositeOperation = 'lighter';
     tctx.setTransform(dprT, 0, 0, dprT, 0, 0);
     const o = R + 12, s = 4.2;
+    // une particule sur dix nage hors du plan de netteté : plus grande, floue, pâle — la goutte a de l'épaisseur
     for (let i = 0; i < N; i++) {
+      if (i % 10 === 0) continue;
       tctx.drawImage(sprites[Sp[i]], o + X[i] * R - s, o + Y[i] * R - s, s * 2, s * 2);
     }
+    tctx.globalAlpha = 0.3;
+    const sb = s * 2.1;
+    for (let i = 0; i < N; i += 10) tctx.drawImage(sprites[Sp[i]], o + X[i] * R - sb, o + Y[i] * R - sb, sb * 2, sb * 2);
+    tctx.globalAlpha = 1;
 
     // le reste du microscope
     ctx.fillStyle = '#010406';
@@ -204,6 +222,8 @@ export function create(api) {
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
     ctx.drawImage(trail, cx - R - 12, cy - R - 12, D / dprT, D / dprT);
+    ctx.fillStyle = 'rgba(190,215,220,0.16)';
+    ctx.fill(dust);
     bear.draw(ctx, t, { body: 'rgba(170,215,225,0.07)', rim: 'rgba(190,240,255,0.42)', gran: 'rgba(210,245,255,0.35)', eye: 'rgba(10,20,25,0.85)' });
     // réticule
     ctx.strokeStyle = 'rgba(160,230,255,0.05)';

@@ -503,13 +503,20 @@ export function create(api) {
     bg.addColorStop(0, '#0b1020'); bg.addColorStop(1, '#04060d');
     return bg;
   }
-  function fillDrop(g, d, bg) {
+  function fillDrop(g, d, bg, soft) {
     g.fillStyle = d.ink < 0 ? bg : rgba(d.c);
     g.beginPath();
     const p = d.pts;
     g.moveTo(p[0], p[1]);
     for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
     g.closePath();
+    if (soft) {
+      // l'encre boit un peu l'eau qui la borde : un liseré diffus, de sa couleur, déborde sur l'anneau voisin
+      g.strokeStyle = g.fillStyle;
+      g.globalAlpha = 0.26; g.lineWidth = 3.2; g.stroke();
+      g.globalAlpha = 0.4; g.lineWidth = 1.6; g.stroke();
+      g.globalAlpha = 1;
+    }
     g.fill();
   }
 
@@ -566,7 +573,9 @@ export function create(api) {
     const bg = water(g);
     if (mem) { memFlush(); g.imageSmoothingEnabled = true; g.drawImage(mem.c, -mem.M, -mem.M, W + 2 * mem.M, H + 2 * mem.M); }
     else { g.fillStyle = bg; g.fillRect(0, 0, W, H); }
-    for (const d of drops) fillDrop(g, d, bg);
+    // au repos, l'image pleine résolution : chaque goutte y diffuse un peu dans l'eau ; pendant le geste, la demi-résolution
+    // est déjà douce d'elle-même
+    for (const d of drops) fillDrop(g, d, bg, !half);
     dirty = false;
   }
 

@@ -25,7 +25,7 @@ export function create(api) {
   let mode = 'libre', modeT = 0, labelTaps = [], stroke = null, light = null;
   // le sel : des grains qui scintillent le long du trait, et fondent avec lui
   let grains = [], bayPoly = null;
-  const lut = new Uint32Array(256);
+  const lut = new Uint32Array(256), wave = new Float32Array(256);
   for (let i = 0; i < 256; i++) {
     const t = i / 255;
     let k = 0;
@@ -56,7 +56,16 @@ export function create(api) {
     agar = makeCanvas(dw, dh);
     const g = agar.getContext('2d');
     const im = g.createImageData(dw, dh);
-    for (let i = 0; i < dw * dh; i++) { const v = (Math.random() * 10) | 0; im.data[i * 4] = 40 + v; im.data[i * 4 + 1] = 32 + v; im.data[i * 4 + 2] = 18; im.data[i * 4 + 3] = 22; }
+    // en une seule passe : le grain, les coins qui s'assombrissent, et le reflet en biais du couvercle de verre
+    const hx = dw / 2, hy = dh / 2, rd = 1 / Math.hypot(hx, hy), bx = 0.6, by = -0.8, bc = (hx * bx + hy * by) * 0.9, bw = Math.min(dw, dh) * 0.07;
+    for (let y = 0, i = 0; y < dh; y++) for (let x = 0; x < dw; x++, i += 4) {
+      const v = (Math.random() * 10) | 0, ex = (x - hx) * rd, ey = (y - hy) * rd, e = Math.max(0, (ex * ex + ey * ey) * 1.8 - 0.35);
+      // trois couches empilées, composées ici une fois pour toutes : le grain, l'ombre noire des coins, le reflet
+      const ag = 22 / 255, av = Math.min(1, e) * 0.36, al = Math.max(0, 1 - Math.abs(x * bx + y * by - bc) / bw) * 0.028;
+      const a = 1 - (1 - ag) * (1 - av) * (1 - al), kg = (1 - al) * (1 - av) * ag / a, kl = al / a;
+      im.data[i] = (40 + v) * kg + 255 * kl; im.data[i + 1] = (32 + v) * kg + 240 * kl; im.data[i + 2] = 18 * kg + 210 * kl;
+      im.data[i + 3] = a * 255;
+    }
     g.putImageData(im, 0, 0);
     foods.length = 0;
     seedFoods();
@@ -241,19 +250,24 @@ export function create(api) {
     // échelle logarithmique : les filaments fins restent visibles sans que les tubes saturent
     const pulse = 0.9 + 0.1 * Math.sin(t * 1.8);
     const k = (255 * pulse) / Math.log(1 + 40);
+    // et une onde lente qui traverse tout le réseau, comme le cytoplasme qui va et vient dans les tubes : une table par
+    // image, lue par chaque case selon sa diagonale
+    for (let j = 0; j < 256; j++) wave[j] = k * (0.9 + 0.1 * Math.sin((j / 256) * TAU - t * 1.3));
+    const WK = 256 / Math.max(60, (cols + rows) * 0.35);
     const water = mode === 'tokyo';
-    for (let i = 0; i < T.length; i++) {
+    for (let i = 0, x = 0, y = 0; i < T.length; i++, x++) {
+      if (x === cols) { x = 0; y++; }
       const v = T[i];
       if (maze[i]) {
         if (water) {
           // la baie : une eau sombre où passent des reflets lents
-          const x = i % cols, y = (i / cols) | 0, sh = Math.sin(x * 0.35 + t * 1.1 + Math.sin(y * 0.22 + t * 0.4) * 2) * 0.5 + 0.5;
+          const sh = Math.sin(x * 0.35 + t * 1.1 + Math.sin(y * 0.22 + t * 0.4) * 2) * 0.5 + 0.5;
           const r = 16 + sh * 10, g = 38 + sh * 18, b = 58 + sh * 26;
           img32[i] = (255 << 24) | (b << 16) | (g << 8) | r;
         } else img32[i] = 0xff2a2a30;
         continue;
       }
-      let c = lut[v <= 0 ? 0 : Math.min(255, (Math.log(1 + v) * k) | 0)];
+      let c = lut[v <= 0 ? 0 : Math.min(255, (Math.log(1 + v) * wave[((x + y) * WK) & 255]) | 0)];
       const sa = salt[i];
       if (sa > 0) {
         const a = Math.min(0.5, (sa / 30) * 0.5);
@@ -302,10 +316,24 @@ export function create(api) {
     // flocons d'avoine
     for (const fd of foods) {
       const x = dx0 + fd.gx * cs, y = dy0 + fd.gy * cs, r = Math.max(5, fd.r * cs * 1.4);
-      ctx.fillStyle = 'rgba(232,214,170,0.95)';
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.ellipse(x + r * 0.12, y + r * 0.2, r, r * 0.72, fd.rot, 0, TAU); ctx.fill();
+      const og = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r * 1.05);
+      og.addColorStop(0, 'rgba(246,234,200,0.97)'); og.addColorStop(0.7, 'rgba(226,204,156,0.95)'); og.addColorStop(1, 'rgba(176,146,98,0.95)');
+      ctx.fillStyle = og;
       ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.72, fd.rot, 0, TAU); ctx.fill();
-      ctx.strokeStyle = 'rgba(140,112,70,0.8)';
+      ctx.strokeStyle = 'rgba(140,112,70,0.75)';
       ctx.lineWidth = 1;
+      ctx.stroke();
+      // les fibres du flocon, aplati au rouleau
+      ctx.strokeStyle = 'rgba(160,128,80,0.35)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let f = -1; f <= 1; f++) {
+        const c = Math.cos(fd.rot), sn = Math.sin(fd.rot), o = f * r * 0.28;
+        ctx.moveTo(x - c * r * 0.6 - sn * o, y - sn * r * 0.6 + c * o * 0.72);
+        ctx.lineTo(x + c * r * 0.6 - sn * o, y + sn * r * 0.6 + c * o * 0.72);
+      }
       ctx.stroke();
     }
     if (light) {
