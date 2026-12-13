@@ -17,6 +17,7 @@ export function create(api) {
   let FX, FY, FA, FT, FM, nf = 0;
   const compass = { a: -Math.PI / 2, v: 0 };
   let drag = null, lastTap = {}, sparks = [], flowT = 0, lastCount = -1, bulbNote = 0;
+  const glint = { x: 0, y: 0 };
 
   function resize(w, h) {
     W = w; H = h;
@@ -178,6 +179,23 @@ export function create(api) {
       }
       ctx.stroke();
     }
+    // un reflet chaud glisse sur l'établi (il suit le doigt quand il est là) : la limaille qu'il touche scintille
+    {
+      const tx = input.inside || input.down ? input.x : W * (0.5 + 0.38 * Math.sin(t * 0.071)), ty = input.inside || input.down ? input.y : H * (0.5 + 0.32 * Math.sin(t * 0.053 + 1.3));
+      if (!glint.on) { glint.on = true; glint.x = tx; glint.y = ty; }
+      glint.x += (tx - glint.x) * 0.06; glint.y += (ty - glint.y) * 0.06;
+      const rr = Math.min(W, H) * 0.2, r1 = (rr * 0.35) ** 2, r2 = (rr * 0.65) ** 2, r3 = rr * rr, P = [new Path2D(), new Path2D(), new Path2D()];
+      for (let i = 0; i < nf; i++) {
+        const dx = FX[i] - glint.x, dy = FY[i] - glint.y, d2 = dx * dx + dy * dy;
+        if (d2 > r3) continue;
+        const c = Math.cos(FA[i]) * half, sn = Math.sin(FA[i]) * half, b = d2 < r1 ? 0 : d2 < r2 ? 1 : 2;
+        P[b].moveTo(FX[i] - c, FY[i] - sn); P[b].lineTo(FX[i] + c, FY[i] + sn);
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = 1.2;
+      [0.42, 0.24, 0.1].forEach((a, b) => { ctx.strokeStyle = `rgba(255,236,206,${a})`; ctx.stroke(P[b]); });
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // lignes de champ, et la lumière qui coule du nord vers le sud
     ctx.lineWidth = 1.2;
     for (const l of lines) {
@@ -205,6 +223,12 @@ export function create(api) {
       }
     }
     for (const s of sparks) drawGlow(ctx, glow([255, 240, 200], 12), s.x, s.y, 5, 1 - s.age / 0.7);
+    // chaque pôle baigne dans un peu de sa couleur
+    for (const m of magnets) {
+      const c = Math.cos(m.a), sn = Math.sin(m.a), o = m.len * 0.42;
+      drawGlow(ctx, glow([255, 96, 80], 48), m.x + c * o, m.y + sn * o, m.len * 0.6, 0.13 + m.pulse * 0.2);
+      drawGlow(ctx, glow([90, 150, 255], 48), m.x - c * o, m.y - sn * o, m.len * 0.6, 0.13 + m.pulse * 0.2);
+    }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     drawCoil(ctx, t);
@@ -219,11 +243,18 @@ export function create(api) {
     ctx.rotate(m.a);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(-L / 2 + 4, -Wd / 2 + 6 + m.lift * 4, L, Wd);
+    // du métal peint : chaque moitié s'éclaire sur l'arête du haut et s'assombrit dessous
+    const paint = (top, mid, bot) => { const g = ctx.createLinearGradient(0, -Wd / 2, 0, Wd / 2); g.addColorStop(0, top); g.addColorStop(0.45, mid); g.addColorStop(1, bot); return g; };
     const rr = (x, w, col) => { ctx.fillStyle = col; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, -Wd / 2, w, Wd, 4); else ctx.rect(x, -Wd / 2, w, Wd); ctx.fill(); };
-    rr(0, L / 2, '#d8443d');
-    rr(-L / 2, L / 2, '#4b6db5');
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(-L / 2, -Wd / 2, L, Wd * 0.28);
+    rr(0, L / 2, paint('#f07468', '#d8443d', '#922823'));
+    rr(-L / 2, L / 2, paint('#7f9be0', '#4b6db5', '#2a407a'));
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(-L / 2 + 3, -Wd / 2 + 1.5, L - 6, Wd * 0.2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-L / 2 + 4, -Wd / 2 + 1); ctx.lineTo(L / 2 - 4, -Wd / 2 + 1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-L / 2, -Wd / 2, L, Wd, 4); else ctx.rect(-L / 2, -Wd / 2, L, Wd); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.font = `600 ${Math.round(Wd * 0.55)}px "DM Mono", ui-monospace, monospace`;
     ctx.textAlign = 'center';

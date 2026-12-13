@@ -17,7 +17,8 @@ export function create(api) {
   let W = api.W, H = api.H;
   let hx = 0, hy = 0, hr = 100;
   let roots = [], threads = [], fossils = [], crystals = [], strata = null, dark = null, dctx = null;
-  const beads = [], sparks = [];
+  const beads = [], sparks = [], spores = [];
+  let shrooms = [];
   let view = { ...HOME }, diving = false, diveT = 0, returning = false;
   // trois toiles qui tournent : celle qu'on montre, celle qui s'efface (le fondu), et celle qu'on prépare. Le calcul
   // se fait dans un tampon à part (muR) : on ne montre jamais une image à moitié calculée.
@@ -178,8 +179,84 @@ export function create(api) {
     for (let k = 0; k < 6; k++) fossils.push({ x: R() * W, y: H * (0.2 + R() * 0.75), r: 16 + R() * 26, rot: R() * TAU });
     crystals = [];
     for (let k = 0; k < 5; k++) crystals.push({ x: R() * W, y: H * (0.25 + R() * 0.7), n: 5 + ((R() * 6) | 0), r: 10 + R() * 16, rot: R() * TAU, hue: 260 + R() * 60 });
+    // tout ce qui ne bouge pas (fossiles, cristaux, mycélium, racines) se peint une fois, dans la terre même : des
+    // milliers de traits de moins à chaque image
+    paintStill(g);
+    // quelques champignons phosphorescents, au pied des racines, qui respirent dans le noir
+    shrooms = [];
+    const spots = roots.filter(r => r.depth >= 1).flatMap(r => r.pts.filter((p, i) => i % 7 === 3 && p[1] > H * 0.3 && p[1] < H * 0.92 && Math.hypot(p[0] - hx, p[1] - hy) > hr * 1.3));
+    for (let k = 0; k < Math.min(9, spots.length); k++) {
+      const p = spots[(R() * spots.length) | 0];
+      shrooms.push({ x: p[0] + (R() - 0.5) * 14, y: p[1] + 4 + R() * 6, s: 3.5 + R() * 4.5, ph: R() * TAU, c: hslToRgb(165 + R() * 45, 80, 62).map(Math.round), n: 1 + ((R() * 3) | 0) });
+    }
+    if (!spores.length) for (let k = 0; k < 16; k++) spores.push({ x: R() * W, y: R() * H, ph: R() * TAU, sp: 4 + R() * 7 });
     dark = makeCanvas(W, H);
     dctx = dark.getContext('2d');
+  }
+  function paintStill(g) {
+    g.strokeStyle = 'rgba(214,180,120,0.28)';
+    g.lineWidth = 1.2;
+    for (const f of fossils) {
+      g.beginPath();
+      for (let i = 0; i <= 140; i++) {
+        const th = (i / 140) * TAU * 3.2, r = f.r * Math.exp(0.16 * (th - TAU * 3.2));
+        const x = f.x + Math.cos(th + f.rot) * r, y = f.y + Math.sin(th + f.rot) * r;
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      for (let i = 8; i < 140; i += 7) {
+        const th = (i / 140) * TAU * 3.2, r = f.r * Math.exp(0.16 * (th - TAU * 3.2)), r2 = r * 0.6;
+        g.moveTo(f.x + Math.cos(th + f.rot) * r, f.y + Math.sin(th + f.rot) * r);
+        g.lineTo(f.x + Math.cos(th + f.rot) * r2, f.y + Math.sin(th + f.rot) * r2);
+      }
+      g.stroke();
+    }
+    for (const c of crystals) {
+      g.fillStyle = rgba(hslToRgb(c.hue, 60, 45), 0.5);
+      for (let i = 0; i < c.n; i++) {
+        const a = c.rot + (i / c.n) * Math.PI - Math.PI / 2, L = c.r * (0.6 + 0.5 * Math.sin(i * 2.3));
+        g.beginPath();
+        g.moveTo(c.x, c.y);
+        g.lineTo(c.x + Math.cos(a - 0.12) * L, c.y + Math.sin(a - 0.12) * L);
+        g.lineTo(c.x + Math.cos(a) * L * 1.2, c.y + Math.sin(a) * L * 1.2);
+        g.lineTo(c.x + Math.cos(a + 0.12) * L, c.y + Math.sin(a + 0.12) * L);
+        g.fill();
+      }
+      // une arête de lumière sur chaque pointe
+      g.strokeStyle = rgba(hslToRgb(c.hue, 70, 78), 0.35);
+      g.lineWidth = 0.8;
+      g.beginPath();
+      for (let i = 0; i < c.n; i++) { const a = c.rot + (i / c.n) * Math.PI - Math.PI / 2, L = c.r * (0.6 + 0.5 * Math.sin(i * 2.3)); g.moveTo(c.x, c.y); g.lineTo(c.x + Math.cos(a) * L * 1.2, c.y + Math.sin(a) * L * 1.2); }
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(235,230,255,0.07)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    for (const th of threads) { g.moveTo(th.a[0], th.a[1]); g.quadraticCurveTo(th.mx, th.my, th.b[0], th.b[1]); }
+    g.stroke();
+    // les racines : l'écorce sombre, puis un fil de lumière sur le dessus, qui leur donne leur rondeur
+    g.lineCap = 'round';
+    for (const r of roots) {
+      for (let i = 1; i < r.pts.length; i++) {
+        const [x0, y0, w0] = r.pts[i - 1], [x1, y1] = r.pts[i];
+        g.strokeStyle = 'rgba(58,36,30,0.95)';
+        g.lineWidth = w0;
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      }
+    }
+    g.strokeStyle = 'rgba(150,104,82,0.32)';
+    for (const r of roots) {
+      g.beginPath();
+      for (let i = 0; i < r.pts.length; i++) {
+        const [x, y, w] = r.pts[i], [xn, yn] = r.pts[Math.min(r.pts.length - 1, i + 1)], [xp, yp] = r.pts[Math.max(0, i - 1)];
+        let nx = -(yn - yp), ny = xn - xp; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+        if (ny > 0) { nx = -nx; ny = -ny; } // toujours vers le haut : la lumière vient de la surface
+        const px = x + nx * w * 0.26, py = y + ny * w * 0.26;
+        if (i) g.lineTo(px, py); else g.moveTo(px, py);
+      }
+      g.lineWidth = Math.max(0.6, r.pts[0][2] * 0.16);
+      g.stroke();
+    }
+    g.lineCap = 'butt';
   }
   function resize(w, h) { W = w; H = h; build(); }
   build();
@@ -188,6 +265,7 @@ export function create(api) {
   function sendSap(r) { beads.push({ r, k: 0, speed: 0.22 + Math.random() * 0.1 }); }
 
   function update(dt, t) {
+    for (const s2 of spores) { s2.y -= s2.sp * dt; s2.x += Math.sin(t * 0.4 + s2.ph) * 5 * dt; if (s2.y < -6) { s2.y = H + 6; s2.x = Math.random() * W; } }
     // le cœur bat ; la sève descend à chaque battement
     nextBeat -= dt;
     if (nextBeat <= 0) {
@@ -248,53 +326,6 @@ export function create(api) {
 
   function draw(ctx, t) {
     blit(ctx, strata);
-    // fossiles et cristaux
-    ctx.strokeStyle = 'rgba(214,180,120,0.28)';
-    ctx.lineWidth = 1.2;
-    for (const f of fossils) {
-      ctx.beginPath();
-      for (let i = 0; i <= 140; i++) {
-        const th = (i / 140) * TAU * 3.2, r = f.r * Math.exp(0.16 * (th - TAU * 3.2));
-        const x = f.x + Math.cos(th + f.rot) * r, y = f.y + Math.sin(th + f.rot) * r;
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-      for (let i = 8; i < 140; i += 7) {
-        const th = (i / 140) * TAU * 3.2, r = f.r * Math.exp(0.16 * (th - TAU * 3.2)), r2 = r * 0.6;
-        ctx.beginPath();
-        ctx.moveTo(f.x + Math.cos(th + f.rot) * r, f.y + Math.sin(th + f.rot) * r);
-        ctx.lineTo(f.x + Math.cos(th + f.rot) * r2, f.y + Math.sin(th + f.rot) * r2);
-        ctx.stroke();
-      }
-    }
-    for (const c of crystals) {
-      ctx.fillStyle = rgba(hslToRgb(c.hue, 60, 45), 0.5);
-      for (let i = 0; i < c.n; i++) {
-        const a = c.rot + (i / c.n) * Math.PI - Math.PI / 2, L = c.r * (0.6 + 0.5 * Math.sin(i * 2.3));
-        ctx.beginPath();
-        ctx.moveTo(c.x, c.y);
-        ctx.lineTo(c.x + Math.cos(a - 0.12) * L, c.y + Math.sin(a - 0.12) * L);
-        ctx.lineTo(c.x + Math.cos(a) * L * 1.2, c.y + Math.sin(a) * L * 1.2);
-        ctx.lineTo(c.x + Math.cos(a + 0.12) * L, c.y + Math.sin(a + 0.12) * L);
-        ctx.fill();
-      }
-    }
-    // mycélium
-    ctx.strokeStyle = 'rgba(235,230,255,0.07)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    for (const th of threads) { ctx.moveTo(th.a[0], th.a[1]); ctx.quadraticCurveTo(th.mx, th.my, th.b[0], th.b[1]); }
-    ctx.stroke();
-    // racines
-    ctx.lineCap = 'round';
-    for (const r of roots) {
-      for (let i = 1; i < r.pts.length; i++) {
-        const [x0, y0, w0] = r.pts[i - 1], [x1, y1] = r.pts[i];
-        ctx.strokeStyle = 'rgba(58,36,30,0.95)';
-        ctx.lineWidth = w0;
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-      }
-    }
     // le cœur
     const pulse = 1 + beat * 0.05;
     ctx.globalCompositeOperation = 'lighter';
@@ -376,6 +407,20 @@ export function create(api) {
     ctx.drawImage(dark, 0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
     drawGlow(ctx, glow([255, 220, 170], 48), lanternX, lanternY, lr * 0.5, 0.08);
+    // dans le noir, ce qui luit de soi-même : des champignons qui respirent, des spores qui montent
+    for (const m of shrooms) {
+      const p = 0.55 + 0.45 * Math.sin(t * 0.6 + m.ph);
+      drawGlow(ctx, glow(m.c, 32), m.x, m.y - m.s * 0.5, m.s * 5, 0.2 * p);
+      ctx.globalAlpha = 0.5 + 0.4 * p;
+      ctx.fillStyle = rgba(m.c);
+      for (let j = 0; j < m.n; j++) {
+        const x = m.x + (j - (m.n - 1) / 2) * m.s * 1.3, s = m.s * (1 - j * 0.18), y = m.y + j * 1.5;
+        ctx.beginPath(); ctx.ellipse(x, y - s * 0.9, s, s * 0.55, 0, Math.PI, TAU); ctx.fill();
+        ctx.fillRect(x - s * 0.12, y - s * 0.9, s * 0.24, s * 0.9);
+      }
+    }
+    const sp = glow([170, 240, 230], 8);
+    for (const s2 of spores) drawGlow(ctx, sp, s2.x, s2.y, 2.4, 0.3 + 0.25 * Math.sin(t * 2.1 + s2.ph));
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     if (!diving) {

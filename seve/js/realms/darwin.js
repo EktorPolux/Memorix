@@ -293,7 +293,14 @@ export function create(api) {
       g.scale(dpr, dpr);
       g.translate(-box.x, -box.y);
       paintPlant(g, c, box, 1, t);
-      c.cache = { cv, w: box.w, h: box.h };
+      // sa silhouette, une fois pour toutes : sur ce papier de nuit, c'est une lumière qui la détache, comme si la
+      // plante était éclairée par derrière
+      const sh = makeCanvas(cv.width, cv.height), sg = sh.getContext('2d');
+      sg.drawImage(cv, 0, 0);
+      sg.globalCompositeOperation = 'source-in';
+      sg.fillStyle = 'rgb(176,232,150)';
+      sg.fillRect(0, 0, sh.width, sh.height);
+      c.cache = { cv, sh, w: box.w, h: box.h };
     }
     const { oy } = fit(c, box);
     const baseY = Math.min(box.y + box.h, oy);
@@ -301,6 +308,15 @@ export function create(api) {
     ctx.save();
     ctx.translate(0, baseY);
     ctx.transform(1, 0, -sway, 1, 0, 0);
+    // un halo de lumière derrière la plante, en deux passes un peu agrandies (un flou sans filtre), puis la plante
+    const a0 = ctx.globalAlpha, cxb = box.x + box.w / 2, cyb = box.y - baseY + box.h / 2;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [k, a] of [[1.03, 0.1], [1.07, 0.06]]) {
+      ctx.globalAlpha = a0 * a;
+      ctx.drawImage(c.cache.sh, cxb - (box.w * k) / 2, cyb - (box.h * k) / 2, box.w * k, box.h * k);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = a0;
     ctx.drawImage(c.cache.cv, box.x, box.y - baseY, box.w, box.h);
     ctx.restore();
   }
