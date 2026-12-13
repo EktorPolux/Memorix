@@ -1,7 +1,7 @@
 // Sève — La Chambre des Flocons : le modèle de Reiter (2005). Un flocon est l'histoire exacte des nuages qu'il traverse.
 // La glace est rendue translucide, en relief, sous une lumière qui tourne ; chaque flocon fini raconte sa vie,
 // puis se pose sur le velours noir, comme ceux que Wilson Bentley photographiait dans le Vermont.
-import { TAU, clamp, lerp, glow, drawGlow, makeCanvas, makeNoise, easeInOut, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, makeCanvas, makeNoise, easeInOut, makeLayer, blit, rng } from '../engine.js';
 
 export const mood = {
   root: 261.63, scale: 'wholetone', wave: 'sine', chord: [0, 4, 8], pad: 0.035, cutoff: 1800, lfo: 0.02, droneOct: 0.25,
@@ -82,8 +82,70 @@ export function create(api) {
       g.fillStyle = c;
       g.fillRect(0, 0, W, H);
     }
-    if (!bokeh.length) for (let i = 0; i < 14; i++) bokeh.push({ x: Math.random() * W, y: Math.random() * H, r: 10 + Math.random() * 28, vy: 4 + Math.random() * 8, ph: Math.random() * TAU });
+    frost(g);
+    if (!bokeh.length) for (let i = 0; i < 18; i++) bokeh.push({ x: Math.random() * W, y: Math.random() * H, r: 9 + Math.random() * 30, vy: 3 + Math.random() * 7, ph: Math.random() * TAU, c: i % 3 });
   }
+
+  // Le givre de la chambre : des fougères de glace ont poussé sur la vitre depuis ses bords — une tige, des branches à
+  // 60° (la glace ne connaît que cet angle), des rameaux sur les branches. Peint une fois dans le fond ; un voile de
+  // buée l'accompagne, et tout s'efface bien avant le flocon.
+  function frost(g) {
+    const R = rng(11), fc = makeCanvas(Math.ceil(W), Math.ceil(H)), f = fc.getContext('2d');
+    const P = [new Path2D(), new Path2D(), new Path2D()];
+    const fern = (x, y, a, L, d) => {
+      const steps = Math.max(2, Math.round(L / 7));
+      let px = x, py = y, aa = a;
+      for (let i = 1; i <= steps; i++) {
+        aa += (R() - 0.5) * 0.14;
+        const nx = px + (Math.cos(aa) * L) / steps, ny = py + (Math.sin(aa) * L) / steps;
+        P[d].moveTo(px, py); P[d].lineTo(nx, ny);
+        if (d < 2 && i < steps && (d === 0 || i % 3 === 0)) {
+          const bl = L * (d === 0 ? 0.42 : 0.5) * (0.3 + 0.7 * (1 - i / steps)) * (0.7 + R() * 0.6);
+          if (bl > 5) for (const sg of [-1, 1]) if (R() < 0.82) fern(nx, ny, aa + (sg * Math.PI) / 3, bl, d + 1);
+        }
+        px = nx; py = ny;
+      }
+    };
+    const reach = Math.min(W, H) * 0.2, per = 2 * (W + H), n = Math.round(per / 80);
+    for (let i = 0; i < n; i++) {
+      // un germe sur le bord, une pousse vers l'intérieur ; plus longue près des coins, où le froid se rassemble
+      const u = R() * per;
+      let x, y, a;
+      if (u < W) { x = u; y = 0; a = Math.PI / 2; } else if (u < W + H) { x = W; y = u - W; a = Math.PI; }
+      else if (u < 2 * W + H) { if (R() < 0.6) continue; x = u - W - H; y = H; a = -Math.PI / 2; } else { x = 0; y = u - 2 * W - H; a = 0; }
+      const corner = 1 - Math.min(Math.min(x, W - x) / (W * 0.5), Math.min(y, H - y) / (H * 0.5));
+      fern(x, y, a + (R() - 0.5) * 1.1, reach * (0.35 + R() * 0.55) * (1 + corner * 0.9), 0);
+    }
+    for (const [x, y, a] of [[0, 0, Math.PI / 4], [W, 0, (3 * Math.PI) / 4], [W, H, (-3 * Math.PI) / 4], [0, H, -Math.PI / 4]]) {
+      for (let k = 0; k < 3; k++) fern(x, y, a + (k - 1) * 0.42 + (R() - 0.5) * 0.2, reach * (1.3 + R() * 0.6), 0);
+    }
+    f.fillStyle = 'rgba(190,212,255,0.05)';
+    f.fillRect(0, 0, W, H);
+    [[1.15, 0.26], [0.8, 0.18], [0.6, 0.12]].forEach(([w, al], d) => { f.lineWidth = w; f.strokeStyle = `rgba(226,238,255,${al})`; f.stroke(P[d]); });
+    // le givre ne vit que près des bords : un masque radial efface le centre
+    const m = f.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.26, W / 2, H / 2, Math.hypot(W, H) * 0.56);
+    m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(0.55, 'rgba(0,0,0,0.55)'); m.addColorStop(1, 'rgba(0,0,0,1)');
+    f.globalCompositeOperation = 'destination-in';
+    f.fillStyle = m;
+    f.fillRect(0, 0, W, H);
+    // et la vitre reste claire là où l'on lit : le diagramme de Nakaya, le titre en bas à gauche
+    f.globalCompositeOperation = 'destination-out';
+    for (const [x, y, r] of [[diag.x + 66, diag.y + 46, 120], [120, H - 22, 150]]) {
+      const c = f.createRadialGradient(x, y, r * 0.35, x, y, r);
+      c.addColorStop(0, 'rgba(0,0,0,0.9)'); c.addColorStop(1, 'rgba(0,0,0,0)');
+      f.fillStyle = c;
+      f.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    g.drawImage(fc, 0, 0, W, H);
+  }
+  // les flous de neige, tout près de l'objectif : des hexagones aux bords doux (le diaphragme), tous tournés pareil
+  const HEX = [[160, 190, 245], [186, 174, 245], [150, 214, 240]].map(c => {
+    const S = 64, cv = makeCanvas(S, S), g = cv.getContext('2d');
+    const hex = r => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + 0.26; g.lineTo(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r); } g.closePath(); };
+    for (let k = 0; k < 7; k++) { g.fillStyle = `rgba(${c},0.11)`; hex((S / 2 - 1) * (1 - k * 0.035)); g.fill(); }
+    g.strokeStyle = `rgba(${c},0.38)`; g.lineWidth = 1.6; hex((S / 2 - 1) * 0.86); g.stroke();
+    return cv;
+  });
   resize(W, H);
   reset();
 
@@ -299,8 +361,7 @@ export function create(api) {
     blit(ctx, bg);
     // de gros flocons flous, très loin derrière
     ctx.globalCompositeOperation = 'lighter';
-    const bk = glow([150, 180, 240], 32, 0.5);
-    for (const b of bokeh) drawGlow(ctx, bk, b.x, b.y, b.r, 0.05);
+    for (const b of bokeh) drawGlow(ctx, HEX[b.c], b.x, b.y, b.r, 0.05 + 0.05 * (1 - b.r / 40) * (0.7 + 0.3 * Math.sin(t * 0.4 + b.ph)));
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
 

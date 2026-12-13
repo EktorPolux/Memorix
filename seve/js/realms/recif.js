@@ -81,6 +81,31 @@ const SPECIES = {
 };
 const ORDER = ['aurelia', 'chrysaora', 'cteno', 'olindias', 'aequorea', 'atolla'];
 
+// La lumière que les vagues concentrent : un réseau de Voronoï dont on ne garde que les arêtes, sur une tuile qui se
+// répète. Calculée une fois par session ; le récif la pose, aplatie par la perspective, sur la surface et sur le sable.
+let CAUS = null;
+function causticTile() {
+  if (CAUS) return CAUS;
+  const T = 128, NP = 22, c = makeCanvas(T, T), g = c.getContext('2d'), im = g.createImageData(T, T), d = im.data, R = rng(31);
+  const px = new Float32Array(NP), py = new Float32Array(NP);
+  for (let k = 0; k < NP; k++) { px[k] = R() * T; py[k] = R() * T; }
+  for (let y = 0, i = 0; y < T; y++) for (let x = 0; x < T; x++, i += 4) {
+    let d1 = 1e9, d2 = 1e9;
+    for (let k = 0; k < NP; k++) {
+      let dx = x - px[k], dy = y - py[k];
+      if (dx < 0) dx = -dx; if (dy < 0) dy = -dy;
+      if (dx > T / 2) dx = T - dx;
+      if (dy > T / 2) dy = T - dy;
+      const q = dx * dx + dy * dy;
+      if (q < d1) { d2 = d1; d1 = q; } else if (q < d2) d2 = q;
+    }
+    const e = 1 - (Math.sqrt(d2) - Math.sqrt(d1)) / 5, k3 = e > 0 ? e * e * e : 0;
+    d[i] = 170; d[i + 1] = 228; d[i + 2] = 255; d[i + 3] = (k3 * 255 + 0.5) | 0;
+  }
+  g.putImageData(im, 0, 0);
+  return (CAUS = c);
+}
+
 export function create(api) {
   const { audio, secrets, input, engine } = api;
   const manta = raie(), school = banc(engine.coarse); // ceux qui passent au loin, dans le bleu
@@ -103,8 +128,63 @@ export function create(api) {
   // à tour de rôle. Chacune bouge ainsi douze fois par seconde, sans que tout le récif se repeigne d'un coup.
   let coralDirty = true, coralTurn = 0;
 
+  let sand = null, cTop = null, cSea = null, cTick = 0;
+  // les deux voiles de lumière (sous la surface, sur le sable) se peignent à mi-résolution, une image sur trois : ils
+  // glissent lentement, et chaque image n'a plus qu'à les poser
+  function causRefresh(t, day) {
+    const sh = Math.ceil(H * 0.13), sb = Math.ceil(H - seabed + 14);
+    if (!cTop || cTop.w !== W || cTop.h !== H) {
+      cTop = makeCanvas(Math.ceil(W / 2), Math.ceil(sh / 2)); cTop.w = W; cTop.h = H; cTop.sh = sh;
+      cSea = makeCanvas(Math.ceil(W / 2), Math.ceil(sb / 2)); cSea.sb = sb;
+      cTop.pat = cTop.getContext('2d').createPattern(causticTile(), 'repeat');
+      cSea.pat = cSea.getContext('2d').createPattern(causticTile(), 'repeat');
+      cTick = 0;
+    }
+    if (cTick++ % 3) return;
+    const lit = day > 0.08;
+    const paint = (cv, h, layers) => {
+      const g = cv.getContext('2d');
+      g.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      g.clearRect(0, 0, W, h);
+      if (lit) {
+        g.globalCompositeOperation = 'lighter';
+        for (const [sx, sy, vx, vy, a] of layers) {
+          cv.pat.setTransform(new DOMMatrix([sx, 0, 0, sy, t * vx, t * vy]));
+          g.fillStyle = cv.pat; g.globalAlpha = a * day;
+          g.fillRect(0, 0, W, h);
+        }
+        g.globalAlpha = 1;
+      }
+      return g;
+    };
+    // sous la surface : le réseau s'efface en descendant, puis la lueur du jour par-dessus
+    const g = paint(cTop, sh, [[1.6, 0.55, 7, 3, 0.13], [2.3, 0.7, -5, 2, 0.08]]);
+    if (lit) {
+      g.globalCompositeOperation = 'destination-in';
+      const fg = g.createLinearGradient(0, 0, 0, sh);
+      fg.addColorStop(0, 'rgba(0,0,0,1)'); fg.addColorStop(0.5, 'rgba(0,0,0,0.33)'); fg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = fg; g.fillRect(0, 0, W, sh);
+    }
+    g.globalCompositeOperation = 'lighter';
+    const sg = g.createLinearGradient(0, 0, 0, sh);
+    sg.addColorStop(0, `rgba(150,215,255,${(0.11 * day + 0.015).toFixed(3)})`); sg.addColorStop(1, 'rgba(150,215,255,0)');
+    g.fillStyle = sg; g.fillRect(0, 0, W, sh);
+    // sur le sable : seulement là où il y a du sable (le calque est découpé ici, pas à chaque image)
+    if (lit) {
+      const s2 = paint(cSea, sb, [[1.5, 0.34, 9, 2, 0.11], [1.9, 0.42, -6, 3, 0.075]]);
+      s2.globalCompositeOperation = 'destination-in';
+      s2.fillStyle = '#000';
+      s2.translate(0, -(seabed - 12));
+      s2.fill(sand);
+    }
+  }
   function layout() {
     seabed = H - Math.max(40, H * 0.08);
+    sand = new Path2D();
+    sand.moveTo(0, H);
+    for (let x = 0; x <= W + 16; x += 16) sand.lineTo(x, seabed + noise.n2(x * 0.006, 1) * 10);
+    sand.lineTo(W, H); sand.closePath();
     const portrait = H > W;
     for (const c of colonies) {
       const [fx, fw, fh] = portrait ? c.P : c.L;
@@ -332,6 +412,10 @@ export function create(api) {
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.moveTo(x - 20, 0); ctx.lineTo(x + 40, 0); ctx.lineTo(x + 220, H * 0.85); ctx.lineTo(x + 90, H * 0.85); ctx.fill();
     }
+    // la surface, vue d'en dessous : une lueur qui ondule, traversée du réseau des vagues, qui s'efface en descendant
+    // (si l'appareil peine et que le moteur baisse la qualité, la lumière des vagues s'éteint d'elle-même)
+    const waves = engine.quality >= 0.7;
+    if (waves) { causRefresh(t, day); ctx.drawImage(cTop, 0, 0, W, cTop.sh); }
     ctx.globalCompositeOperation = 'source-over';
 
     // très loin, une raie manta ; plus près, un banc qui scintille
@@ -340,11 +424,13 @@ export function create(api) {
 
     // fond de sable, et les rochers où s'accrochent les colonies
     ctx.fillStyle = rgba(mixRgb([6, 12, 18], [16, 30, 40], day));
-    ctx.beginPath();
-    ctx.moveTo(0, H);
-    for (let x = 0; x <= W + 16; x += 16) ctx.lineTo(x, seabed + noise.n2(x * 0.006, 1) * 10);
-    ctx.lineTo(W, H);
-    ctx.fill();
+    ctx.fill(sand);
+    // le jour, la lumière des vagues danse sur le sable : deux réseaux qui glissent l'un sur l'autre
+    if (waves && day > 0.08) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(cSea, 0, seabed - 12, W, cSea.sb);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.strokeStyle = rgba(mixRgb([20, 34, 44], [40, 62, 74], day), 0.5);
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -371,7 +457,8 @@ export function create(api) {
     // plancton, bulles, éclats
     ctx.globalCompositeOperation = 'lighter';
     const pl = glow([90, 200, 255], 12);
-    for (const pk of plankton) drawGlow(ctx, pl, pk.x, pk.y, 2.5 + pk.lit * 4, 0.06 + night * 0.12 + pk.lit * 0.85);
+    // le plancton ne se voit que la nuit, ou quand la main le réveille : en plein jour, inutile de le peindre
+    for (const pk of plankton) { const a = 0.06 + night * 0.12 + pk.lit * 0.85; if (a > 0.075) drawGlow(ctx, pl, pk.x, pk.y, 2.5 + pk.lit * 4, a); }
     for (const s of sparks) drawGlow(ctx, glow(s.c, 12), s.x, s.y, 5, 1 - s.age / s.life);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;

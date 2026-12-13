@@ -1451,6 +1451,12 @@ export function create(api, meta, opts = {}) {
     if ('letterSpacing' in g) g.letterSpacing = ls;
     g.textAlign = 'left';
     g.textBaseline = 'middle';
+    // un liseré de nuit autour des lettres : invisible sur le ciel, il garde le nom lisible quand la lune ou une lueur
+    // passe derrière
+    g.lineJoin = 'round';
+    g.lineWidth = 2.4;
+    g.strokeStyle = 'rgba(12,8,26,0.72)';
+    g.strokeText(name, 2, 8);
     g.fillStyle = 'rgb(239,233,255)';
     g.fillText(name, 2, 8);
     labelCache.set(key, c);
@@ -1480,8 +1486,10 @@ export function create(api, meta, opts = {}) {
         if ('letterSpacing' in ctx) ctx.letterSpacing = small ? '1.5px' : '3px';
         const tw = ctx.measureText(name).width;
         const lx = clamp(f.x, 10 + tw / 2, W - 10 - tw / 2);
-        ctx.fillStyle = `rgba(239,233,255,${alpha})`;
         ctx.textBaseline = above ? 'bottom' : 'top';
+        ctx.lineJoin = 'round'; ctx.lineWidth = 2.4; ctx.strokeStyle = `rgba(12,8,26,${0.72 * alpha})`;
+        ctx.strokeText(name, lx, ly);
+        ctx.fillStyle = `rgba(239,233,255,${alpha})`;
         ctx.fillText(name, lx, ly);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       }

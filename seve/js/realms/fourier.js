@@ -1,6 +1,6 @@
 // Sève — L'Atelier de Fourier : toute forme fermée est une somme de cercles qui tournent.
 // Ptolémée empilait déjà des épicycles pour imiter le ciel ; Fourier a montré qu'on peut tout imiter ainsi.
-import { TAU, clamp, glow, drawGlow, hslToRgb } from '../engine.js';
+import { TAU, clamp, glow, drawGlow, hslToRgb, makeLayer, blit, rng } from '../engine.js';
 
 export const mood = { root: 130.81, scale: 'majPenta', wave: 'sine', chord: [0, 7, 12], pad: 0.03, cutoff: 900, lfo: 0.03, motif: false };
 
@@ -110,7 +110,10 @@ export function create(api) {
   const { audio, secrets, input, engine } = api;
   let W = api.W, H = api.H, cx = 0, cy = 0, S = 1;
   let shape = null, coeffs = [], nIdx = 11, tau = 0, trail = [], galleryIdx = 0, periods = 0, minusUsed = false;
-  let drawing = null, voice = null;
+  let drawing = null, voice = null, ghost = null, ghostA = 0, bgl = null;
+  // ce que la plume vient de finir ne s'éteint pas d'un coup : comme sur une photographie à longue pose, la figure
+  // du tour précédent reste là, en lumière douce, le temps que la plume la retrace
+  const keepGhost = () => { if (trail.length > 20) { ghost = trail; ghostA = 1; } };
 
   // ——— La barre : forme suivante, moins de cercles, plus de cercles, écouter
   const bar = document.createElement('div');
@@ -131,6 +134,7 @@ export function create(api) {
   function setN(i, minus = false) {
     nIdx = clamp(i, 0, STEPS.length - 1);
     count.textContent = `${STEPS[nIdx]} cercle${STEPS[nIdx] > 1 ? 's' : ''}`;
+    keepGhost();
     trail = [];
     if (minus) minusUsed = true;
     if (shape?.square && minusUsed && STEPS[nIdx] <= 24) secrets.find('gibbs');
@@ -141,6 +145,7 @@ export function create(api) {
   function useShape(sh) {
     shape = sh;
     coeffs = dft(sh.pts);
+    keepGhost();
     tau = 0; trail = []; periods = 0;
     if (voice) { stopVoice(); startVoice(); }
   }
@@ -160,7 +165,31 @@ export function create(api) {
   }
   function nextShape() { gallery(galleryIdx + 1); }
 
-  function resize(w, h) { W = w; H = h; cx = W / 2; cy = H / 2 - (H > W ? 20 : 10); S = Math.min(W, H) * (H > W ? 0.36 : 0.3); }
+  function resize(w, h) {
+    W = w; H = h; cx = W / 2; cy = H / 2 - (H > W ? 20 : 10); S = Math.min(W, H) * (H > W ? 0.36 : 0.3);
+    // le fond, peint une fois : une nuit plus claire au centre, une poussière d'étoiles, le cadran polaire
+    bgl = makeLayer(engine);
+    const g = bgl.getContext('2d'), R = rng(5);
+    const bg = g.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(W, H) * 0.6);
+    bg.addColorStop(0, '#0a1026'); bg.addColorStop(0.55, '#060917'); bg.addColorStop(1, '#030409');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < (W * H) / 2600; i++) {
+      const x = R() * W, y = R() * H, a = 0.08 + R() * R() * 0.45, sz = R() < 0.04 ? 1.4 : 0.8;
+      g.fillStyle = `rgba(${200 + R() * 55 | 0},${205 + R() * 50 | 0},255,${a.toFixed(3)})`;
+      g.fillRect(x, y, sz, sz);
+    }
+    g.strokeStyle = 'rgba(120,150,220,0.06)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let r = S * 0.25; r < Math.max(W, H); r += S * 0.25) { g.moveTo(cx + r, cy); g.arc(cx, cy, r, 0, TAU); }
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * Math.max(W, H), cy + Math.sin(a) * Math.max(W, H)); }
+    g.stroke();
+    // les graduations d'un astrolabe, sur le cercle de la forme
+    g.strokeStyle = 'rgba(170,190,255,0.1)';
+    g.beginPath();
+    for (let i = 0; i < 120; i++) { const a = (i / 120) * TAU, l = i % 10 ? 4 : 9, r = S * 1.18; g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.lineTo(cx + Math.cos(a) * (r + l), cy + Math.sin(a) * (r + l)); }
+    g.stroke();
+  }
   resize(W, H);
   // l'atelier se souvient de ton dernier dessin (ou de la forme que tu regardais)
   const userShape = pts => ({ name: 'Ton dessin', eq: `${N} points · ${N} cercles possibles · le premier n'est que le centre de gravité`, pts, unit: false, user: true });
@@ -229,23 +258,17 @@ export function create(api) {
     if (drawing) return;
     const prev = tau;
     tau = (tau + dt / PERIOD) % 1;
+    ghostA = Math.max(0, ghostA - dt / (PERIOD * 0.9));
     if (tau < prev) {
       periods++;
+      keepGhost();
       trail = trail.slice(-40);
       if (!shape.user && periods >= 2 && !voice) gallery(galleryIdx + 1);
     }
   }
 
   function draw(ctx, t) {
-    ctx.fillStyle = '#04060e';
-    ctx.fillRect(0, 0, W, H);
-    // une grille polaire très discrète, comme un cadran
-    ctx.strokeStyle = 'rgba(120,150,220,0.06)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let r = S * 0.25; r < Math.max(W, H); r += S * 0.25) { ctx.moveTo(cx + r, cy); ctx.arc(cx, cy, r, 0, TAU); }
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * Math.max(W, H), cy + Math.sin(a) * Math.max(W, H)); }
-    ctx.stroke();
+    blit(ctx, bgl);
 
     if (drawing) {
       ctx.strokeStyle = 'rgba(255,214,140,0.85)';
@@ -289,6 +312,17 @@ export function create(api) {
     });
     trail.push([x, y]);
     if (trail.length > 1200) trail.shift();
+    // la figure d'avant, en lumière douce, qui s'efface pendant que la plume la retrace
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (ghost && ghostA > 0.01) {
+      const gp = new Path2D();
+      ghost.forEach(([gx, gy], i) => (i ? gp.lineTo(gx, gy) : gp.moveTo(gx, gy)));
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(140,160,255,${(0.08 * ghostA).toFixed(3)})`; ctx.lineWidth = 7; ctx.stroke(gp);
+      ctx.strokeStyle = `rgba(215,205,255,${(0.2 * ghostA).toFixed(3)})`; ctx.lineWidth = 1; ctx.stroke(gp);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // le tracé : plus il est récent, plus il brille
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -302,7 +336,15 @@ export function create(api) {
       for (let i = s; i <= Math.min(L - 1, s + chunk); i++) (i === s ? ctx.moveTo : ctx.lineTo).call(ctx, trail[i][0], trail[i][1]);
       ctx.stroke();
     }
+    // la pointe du tracé luit encore un moment, comme une braise qu'on agite dans le noir
     ctx.globalCompositeOperation = 'lighter';
+    if (L > 2) {
+      ctx.strokeStyle = 'rgba(255,190,150,0.1)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let i = Math.max(0, L - 150); i < L; i++) (i === Math.max(0, L - 150) ? ctx.moveTo : ctx.lineTo).call(ctx, trail[i][0], trail[i][1]);
+      ctx.stroke();
+    }
     drawGlow(ctx, glow([255, 220, 160], 16), x, y, 9, 1);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;

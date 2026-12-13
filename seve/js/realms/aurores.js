@@ -29,6 +29,7 @@ export function create(api) {
   let act = 0.45, target = 0.45, storm = 0, nextSub = 18 + R() * 14, subT = -1, ph = 0, wind = 0, red = 0;
   const flares = [], snow = [], smoke = [], whistle = { on: false, t: 0, next: 0 };
   let tapLog = [], space = false, spaceK = 0, lastLabel = '';
+  let peaks = null, peakY = 0, shoot = null, nextShoot = 14 + R() * 20;
   const parts = [], windParts = [];
 
   function build() {
@@ -75,6 +76,23 @@ export function create(api) {
     l.strokeStyle = 'rgba(190,230,255,0.22)'; l.lineWidth = 1.4;
     l.beginPath(); far.forEach(([x, y], i) => (i ? l.lineTo(x, y) : l.moveTo(x, y))); l.stroke(); // la neige des crêtes
     fill(near, '#050b16', horizon + 2);
+    // la neige des cimes prend la lumière de l'aurore : un calque à part, de la hauteur des seules montagnes, que
+    // l'on pose plus ou moins fort selon l'agitation du ciel
+    {
+      const dpr = engine.dpr || 1, top = Math.min(...far.map(p => p[1])) - 4, hh = horizon + 2 - top;
+      peakY = top;
+      peaks = makeCanvas(Math.ceil(W * dpr), Math.ceil(hh * dpr));
+      const pg = peaks.getContext('2d');
+      pg.setTransform(dpr, 0, 0, dpr, 0, -top * dpr);
+      const lit = pg.createLinearGradient(0, top, 0, horizon);
+      lit.addColorStop(0, 'rgba(170,255,205,0.55)'); lit.addColorStop(0.35, 'rgba(120,230,180,0.18)'); lit.addColorStop(1, 'rgba(90,200,160,0)');
+      pg.fillStyle = lit;
+      pg.beginPath(); pg.moveTo(0, horizon + 2); far.forEach(([x, y]) => pg.lineTo(x, y)); pg.lineTo(W, horizon + 2); pg.closePath(); pg.fill();
+      pg.strokeStyle = 'rgba(210,255,230,0.5)'; pg.lineWidth = 1.2;
+      pg.beginPath(); far.forEach(([x, y], i) => (i ? pg.lineTo(x, y) : pg.moveTo(x, y))); pg.stroke();
+      pg.globalCompositeOperation = 'destination-out';
+      pg.beginPath(); pg.moveTo(0, horizon + 2); near.forEach(([x, y]) => pg.lineTo(x, y)); pg.lineTo(W, horizon + 2); pg.closePath(); pg.fill();
+    }
     // sapins sur la rive
     l.fillStyle = '#02050b';
     const pines = [];
@@ -202,6 +220,13 @@ export function create(api) {
       if (whistle.t > 2.5) secrets.find('sifflements');
     }
 
+    nextShoot -= dt;
+    if (!shoot && nextShoot <= 0) {
+      nextShoot = 22 + Math.random() * 30;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      shoot = { x: W * (0.2 + Math.random() * 0.6), y: horizon * (0.08 + Math.random() * 0.3), vx: dir * (420 + Math.random() * 260), vy: 120 + Math.random() * 120, t: 0, life: 0.7 + Math.random() * 0.4 };
+    }
+    if (shoot && (shoot.t += dt) > shoot.life) shoot = null;
     for (const s of snow) {
       s.y += s.vy * dt; s.x += Math.sin(t * 0.6 + s.ph) * 8 * dt;
       if (s.y > H) { s.y = -4; s.x = Math.random() * W; }
@@ -243,8 +268,24 @@ export function create(api) {
       }
       ctx.stroke();
     }
+    // une étoile filante, de loin en loin
+    if (shoot) {
+      const k = shoot.t / shoot.life, x = shoot.x + shoot.vx * shoot.t, y = shoot.y + shoot.vy * shoot.t, L = 70 * Math.sin(k * Math.PI);
+      const sg = ctx.createLinearGradient(x, y, x - (shoot.vx / 900) * L, y - (shoot.vy / 900) * L);
+      sg.addColorStop(0, `rgba(235,245,255,${0.75 * Math.sin(k * Math.PI)})`); sg.addColorStop(1, 'rgba(235,245,255,0)');
+      ctx.strokeStyle = sg; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - (shoot.vx / 900) * L, y - (shoot.vy / 900) * L); ctx.stroke();
+    }
     ctx.globalCompositeOperation = 'source-over';
     blit(ctx, land);
+    // la neige des cimes s'allume quand l'aurore s'agite
+    if (peaks) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(0.06 + act * 0.22 + red * 0.1, 0, 0.42);
+      ctx.drawImage(peaks, 0, peakY, W, peaks.height / (engine.dpr || 1));
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // le lac reflète l'aurore, troublé par la glace
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -264,6 +305,19 @@ export function create(api) {
       ctx.restore();
     }
     ctx.restore();
+    // une brume basse traîne sur la rive, à peine teintée par l'aurore
+    {
+      ctx.globalCompositeOperation = 'lighter';
+      const ms = glow([120, 190, 190], 64);
+      for (let k = 0; k < 4; k++) {
+        // chaque nappe traverse l'écran en quelques minutes ; elle repart de l'autre bord une fois tout à fait sortie
+        const x = (((k * 0.29 + t * 0.003 * (k % 2 ? 1 : -0.7)) % 1) + 1) % 1 * W * 1.8 - W * 0.4, rw = W * (0.22 + 0.06 * k), rh = H * 0.028;
+        ctx.globalAlpha = 0.05 + 0.03 * Math.sin(t * 0.13 + k * 1.9) + act * 0.03;
+        ctx.drawImage(ms, x - rw, horizon - rh * 0.8, rw * 2, rh * 2);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
     herd.draw(ctx, t, { color: '#03070f' });
     // la fenêtre de la cabane, sa fumée, la neige
     const cb = land.cabin;

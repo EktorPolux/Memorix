@@ -419,7 +419,7 @@ export function create(api) {
         }
         ctx.closePath();
         ctx.clip();
-        ctx.globalAlpha = 0.93;
+        ctx.globalAlpha = 0.86;
         for (const [x0, y0, x1, y1, n] of rects) { ctx.fillStyle = PAL[n.col]; warpedRect(ctx, x0, y0, x1, y1); ctx.fill(); }
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#121212';
@@ -446,12 +446,28 @@ export function create(api) {
           drawGlow(ctx, glow(k === 0 ? [255, 120, 220] : k === 1 ? [120, 255, 210] : [255, 220, 120], 64), BX + Math.cos(a) * BR * 0.5, BY + Math.sin(a * 1.3) * BR * 0.5, BR * 0.7, 0.16);
         }
         ctx.globalAlpha = 1;
-        ctx.lineWidth = BR * 0.09;
-        for (let k = 0; k < 24; k++) {
-          const a0 = (k / 24) * TAU, hue = (k * 37 + t * 50 + 120 * Math.sin(a0 * 2 + t * 0.6)) % 360;
-          ctx.strokeStyle = `hsla(${hue},95%,62%,0.32)`;
-          ctx.beginPath(); ctx.arc(BX, BY, BR * 0.955, a0, a0 + TAU / 24 + 0.02); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        // des volutes de couleur glissent sur le film, comme sur une vraie bulle : l'épaisseur du savon change, et avec
+        // elle la couleur que la lumière y laisse
+        ctx.lineCap = 'round';
+        for (let k = 0; k < (engine.quality >= 0.7 ? 3 : 0); k++) {
+          const a = t * (0.11 + k * 0.05) + k * 2.1, hue = (t * 24 + k * 120) % 360;
+          const x0 = BX + Math.cos(a) * BR * 0.9, y0 = BY + Math.sin(a) * BR * 0.9, x1 = BX + Math.cos(a + 2.4) * BR * 0.9, y1 = BY + Math.sin(a + 2.4) * BR * 0.9;
+          const mx = BX + Math.cos(a + 1.2 + Math.sin(t * 0.4 + k) * 0.6) * BR * 0.25, my = BY + Math.sin(a + 1.2 + Math.sin(t * 0.4 + k) * 0.6) * BR * 0.25;
+          ctx.strokeStyle = `hsla(${hue},90%,64%,0.1)`;
+          ctx.lineWidth = BR * (0.1 + 0.04 * Math.sin(t * 0.7 + k));
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
         }
+        // et le liseré irisé du bord : trente-six arcs aux teintes voisines, qui tournent lentement — à l'œil, un dégradé
+        // (des bouts francs et jointifs : en lumière additive, le moindre recouvrement ferait une perle)
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = BR * 0.09;
+        for (let k = 0; k < 36; k++) {
+          const a0 = (k / 36) * TAU + t * 0.35, hue = (k * 10 + t * 20) % 360;
+          ctx.strokeStyle = `hsla(${hue | 0},95%,64%,0.28)`;
+          ctx.beginPath(); ctx.arc(BX, BY, BR * 0.955, a0, a0 + TAU / 36); ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
         ctx.globalCompositeOperation = 'source-over';
         const sg = ctx.createRadialGradient(BX - BR * 0.3, BY - BR * 0.35, BR * 0.05, BX, BY, BR * 1.02);
         sg.addColorStop(0, 'rgba(255,255,255,0.22)');
