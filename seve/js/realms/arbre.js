@@ -1167,17 +1167,26 @@ export function create(api, meta, opts = {}) {
     }
     // pulsations de sève : une lumière qui monte du pied jusqu'aux brindilles
     if (pulses.length) {
+      // tous les tronçons de même éclat et de même épaisseur en un seul tracé : là où ils se chevauchent (les joints du
+      // tronc, épais et nombreux), la lumière ne s'additionne plus jusqu'au blanc ; elle reste un liseré d'or qui monte
+      // (plusieurs pulsations à la fois — on a touché le tronc plusieurs fois — ne s'additionnent pas non plus : chaque
+      // tronçon prend l'éclat de la plus proche)
+      const P = new Map(), fronts = pulses.map(p => (t - p) * VEL);
+      for (const n of nodes) {
+        if (!n.parent || n.g < 0.5) continue;
+        let d = 1;
+        for (const f of fronts) { const e = Math.abs(n.dist - f); if (e < d) d = e; }
+        if (d > 0.16) continue;
+        const lv = Math.min(3, ((d / 0.16) * 4) | 0), w = Math.round(Math.max(1.4, n.w * k * 0.55) * 2) / 2, key = lv * 1000 + w * 2;
+        let e = P.get(key);
+        if (!e) P.set(key, (e = { path: new Path2D(), w, lv }));
+        e.path.moveTo(n.x0, n.y0); e.path.lineTo(n.x1, n.y1);
+      }
       ctx.globalCompositeOperation = 'lighter';
-      for (const p of pulses) {
-        const front = (t - p) * VEL;
-        for (const n of nodes) {
-          if (!n.parent || n.g < 0.5) continue;
-          const d = Math.abs(n.dist - front);
-          if (d > 0.16) continue;
-          ctx.strokeStyle = `rgba(255,214,140,${0.7 * (1 - d / 0.16)})`;
-          ctx.lineWidth = Math.max(1.4, n.w * k * 0.55);
-          ctx.beginPath(); ctx.moveTo(n.x0, n.y0); ctx.lineTo(n.x1, n.y1); ctx.stroke();
-        }
+      for (const e of P.values()) {
+        ctx.strokeStyle = `rgba(255,214,140,${[0.62, 0.44, 0.27, 0.1][e.lv]})`;
+        ctx.lineWidth = e.w;
+        ctx.stroke(e.path);
       }
       ctx.globalCompositeOperation = 'source-over';
     }
