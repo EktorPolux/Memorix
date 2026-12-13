@@ -255,6 +255,241 @@ export function create(api, meta, opts = {}) {
   });
   const stars = Array.from({ length: Math.round(260 * q) }, () => ({ x: R(), y: Math.pow(R(), 1.4) * 0.78, s: R() < 0.08 ? 1.6 : 0.7 + R() * 0.7, tw: 0.5 + R() * 2.5, ph: R() * TAU, warm: R() }));
   let blades = [], flies = [], motes = [];
+
+  // ——— Les habitants des collines : des êtres à nous, dans l'esprit des contes du Nord. Une colline qui dort, et qui
+  // parfois ouvre deux petits yeux, ou se lève pour aller se recoucher plus loin ; des guetteurs cachés dans l'herbe, si
+  // timides qu'un doigt qui approche les fait replonger ; et certains soirs, un grand marcheur de brume qui passe derrière
+  // les montagnes, perché sur ses quatre pattes interminables.
+  // La dormeuse se couche dans les creux les plus bas des collines du milieu, de part et d'autre de l'arbre : on l'y voit
+  const HOME_U = (() => {
+    const pts = hills[1], n = pts.length - 1, best = [[0.2, 9], [0.8, 9]];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, side = u > 0.1 && u < 0.3 ? 0 : u > 0.7 && u < 0.9 ? 1 : -1;
+      if (side >= 0 && pts[i] < best[side][1]) best[side] = [u, pts[i]];
+    }
+    return [best[0][0], best[1][0]];
+  })();
+  const beast = { home: Math.random() < 0.5 ? 0 : 1, u: 0, from: 0, to: 0, walk: -1, walkDur: 10, nextWalk: 170 + Math.random() * 150,
+    open: 0, eyesT: 0, nextEyes: 9 + Math.random() * 14, blink: 0, nextBlink: 1.5, look: 0, lookTo: 0, nextLook: 1, notice: 0, nx: 0, ex: 0, box: null };
+  beast.u = HOME_U[beast.home];
+  const peek = { on: false, next: 10 + Math.random() * 16 };
+  const walker = { on: false, next: 70 + Math.random() * 90, x: 0, dir: 1, ph: 0 };
+  const bez = (a, b, c, d, u) => { const v = 1 - u; return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d; };
+
+  function updateDwellers(dt, t, night) {
+    if (state !== 'live') return;
+    // la colline qui dort
+    const b = beast;
+    if (b.walk < 0) {
+      b.nextWalk -= dt;
+      if (b.nextWalk <= 0 && b.notice <= 0) {
+        // le plus souvent, elle se retourne et se recouche un peu plus loin ; parfois, elle part de l'autre côté de l'arbre
+        const far = Math.random() < 0.3;
+        if (far) b.home = 1 - b.home;
+        b.from = b.u;
+        b.to = far ? HOME_U[b.home] : clamp(HOME_U[b.home] + (Math.random() - 0.5) * 0.14, 0.07, 0.93);
+        b.walkDur = Math.abs(b.to - b.from) * 70 + 7;
+        b.walk = 0;
+        b.nextWalk = 200 + Math.random() * 160;
+        audio.note(-7, { type: 'soft', vel: 0.09, dur: 4, oct: -1, send: 0.5 });
+      }
+    } else {
+      b.walk += dt / b.walkDur;
+      b.u = b.from + (b.to - b.from) * smoothstep(0, 1, Math.min(1, b.walk));
+      if (b.walk >= 1) { b.walk = -1; b.u = b.to; }
+    }
+    if (b.walk < 0 && b.eyesT <= 0 && b.notice <= 0) {
+      b.nextEyes -= dt;
+      if (b.nextEyes <= 0) { b.eyesT = 5 + Math.random() * 5; b.nextEyes = 28 + Math.random() * 40; }
+    } else b.eyesT = Math.max(0, b.eyesT - dt);
+    b.notice = Math.max(0, b.notice - dt);
+    const awake = b.walk >= 0 || b.eyesT > 0 || b.notice > 0;
+    b.open += ((awake ? 1 : 0) - b.open) * Math.min(1, dt * (awake ? 1.4 : 2.2));
+    b.nextBlink -= dt;
+    if (b.nextBlink <= 0) { b.blink = 0.17; b.nextBlink = 2.2 + Math.random() * 3.5; }
+    b.blink = Math.max(0, b.blink - dt);
+    // elle regarde : celui qui l'a touchée, sinon la main qui passe, sinon un peu partout
+    if (b.notice > 0) b.lookTo = clamp((b.nx - b.ex) / (W * 0.2), -1, 1);
+    else if (input.inside && Math.hypot(input.x - b.ex, input.y - groundY) < W * 0.45) b.lookTo = clamp((input.x - b.ex) / (W * 0.25), -1, 1);
+    else { b.nextLook -= dt; if (b.nextLook <= 0) { b.lookTo = (Math.random() * 2 - 1) * 0.9; b.nextLook = 1.4 + Math.random() * 2.6; } }
+    b.look += (b.lookTo - b.look) * Math.min(1, dt * 2.5);
+
+    // un guetteur dans l'herbe
+    const p = peek;
+    if (!p.on) {
+      p.next -= dt;
+      if (p.next <= 0) {
+        const foot = Math.max(90, rootBase() * 2.4);
+        let x = 0;
+        for (let k = 0; k < 8; k++) { x = W * (0.06 + Math.random() * 0.88); if (Math.abs(x - rootX) > foot) break; }
+        if (Math.abs(x - rootX) <= foot) { p.next = 5; return; }
+        Object.assign(p, { on: true, x, stage: 0, t: 0, rise: 0, hopH: 0, hx: 0, r: clamp(Math.min(W, H) * 0.014, 7, 12), wait: 1.3 + Math.random() * 1.8,
+          stay: 1 + Math.random() * 1.6, hops: Math.random() < 0.6 ? 1 + ((Math.random() * 2) | 0) : 0, dir: Math.random() < 0.5 ? -1 : 1, fast: false,
+          look: 0, lookTo: 0, blink: 0, ph: Math.random() * TAU });
+      }
+    } else {
+      p.t += dt;
+      const head = soil(p.x) - p.r;
+      if (p.stage < 3 && input.inside && Math.hypot(input.x - p.x, input.y - head) < 95) { p.stage = 3; p.t = 0; p.fast = true; }
+      if (p.stage === 0) { p.rise = 0.55 * smoothstep(0, 0.7, p.t); if (p.t > p.wait) { p.stage = 1; p.t = 0; } }
+      else if (p.stage === 1) { p.rise = 0.55 + 0.45 * smoothstep(0, 0.35, p.t); if (p.t > 0.35 + p.stay) { p.stage = p.hops > 0 ? 2 : 3; p.t = 0; } }
+      else if (p.stage === 2) {
+        // un bond, en arc
+        const k = Math.min(1, p.t / 0.5), dist = p.r * 3.2;
+        p.hx = p.dir * dist * k; p.hopH = Math.sin(k * Math.PI) * p.r * 2.2;
+        if (k >= 1) {
+          p.x += p.hx; p.hx = 0; p.hopH = 0; p.hops--; p.t = 0;
+          p.stage = p.hops > 0 ? 2 : Math.random() < 0.5 ? 1 : 3; p.stay = 0.6 + Math.random();
+          if (p.x < 10 || p.x > W - 10 || Math.abs(p.x - rootX) < Math.max(80, rootBase() * 2)) p.stage = 3;
+        }
+      } else { p.rise = Math.max(0, p.rise - dt / (p.fast ? 0.18 : 0.42)); if (p.rise <= 0) { p.on = false; p.next = 20 + Math.random() * 28; } }
+      if (p.stage < 2) { p.ph += dt; if (Math.sin(p.ph * 1.3) > 0.97) p.lookTo = Math.random() * 2 - 1; }
+      p.look += (p.lookTo - p.look) * Math.min(1, dt * 6);
+      p.blink = Math.max(0, p.blink - dt);
+      if (Math.random() < dt * 0.5) p.blink = 0.14;
+    }
+
+    // le marcheur de brume : seulement le soir et la nuit
+    const w = walker;
+    if (!w.on) {
+      if (night > 0.4) w.next -= dt;
+      if (w.next <= 0) { w.on = true; w.dir = Math.random() < 0.5 ? 1 : -1; w.x = w.dir > 0 ? -0.18 : 1.18; w.ph = 0; }
+    } else {
+      w.x += (w.dir * dt) / 50;
+      w.ph += dt * 1.15;
+      if (w.x > 1.2 || w.x < -0.2) { w.on = false; w.next = 170 + Math.random() * 140; }
+    }
+  }
+
+  function drawWalker(ctx, t, night, col) {
+    const w = walker, a = 0.6 * smoothstep(0.35, 0.65, night);
+    if (!w.on || a < 0.01) return;
+    const L = clamp(H * 0.16, 70, 160), x = w.x * W + parX * -0.008, yF = groundY - H * 0.115, yb = yF - L, rx = L * 0.42, ry = L * 0.2, d = w.dir;
+    ctx.save();
+    ctx.globalAlpha = a;
+    // quatre pattes fines, aux genoux pliés vers l'avant ; deux par deux, elles se lèvent et se reposent
+    ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.2, L * 0.012);
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const hx = x + (i - 1.5) * rx * 0.42, phi = w.ph + [0, Math.PI, Math.PI * 0.5, Math.PI * 1.5][i];
+      const fx = hx + Math.sin(phi) * L * 0.17 * d, fy = yF - Math.max(0, Math.cos(phi)) * L * 0.06;
+      ctx.moveTo(hx, yb + ry * 0.3); ctx.quadraticCurveTo((hx + fx) / 2 + d * L * 0.09, (yb + fy) / 2, fx, fy);
+    }
+    ctx.stroke();
+    // un corps de brume, fait de quelques nuées réunies en une seule forme, et une petite tête devant
+    const sway = Math.sin(w.ph * 2) * L * 0.012;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for (const [ox, oy, sx, sy] of [[0, 0, 1, 1], [-0.5, 0.18, 0.6, 0.72], [0.42, 0.12, 0.62, 0.78], [-0.08, -0.42, 0.55, 0.6]]) {
+      const ex = x + ox * rx, ey = yb + oy * ry + sway + Math.sin(t * 0.7 + ox * 4) * 1.2;
+      ctx.moveTo(ex + rx * sx, ey); ctx.ellipse(ex, ey, rx * sx, ry * sy, 0, 0, TAU);
+    }
+    const hx = x + d * rx * 1.05, hy = yb - ry * 0.5 + sway * 1.5;
+    ctx.moveTo(hx + ry * 0.55, hy); ctx.ellipse(hx, hy, ry * 0.55, ry * 0.46, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    // ses yeux : deux lueurs pâles
+    ctx.globalCompositeOperation = 'lighter';
+    const eg = glow([180, 214, 255], 16);
+    for (const s2 of [-1, 1]) drawGlow(ctx, eg, hx + d * ry * 0.16 + s2 * ry * 0.17, hy - ry * 0.04, 4.5, a * 0.9);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBeast(ctx, t, night, col, dark) {
+    const b = beast, bw = clamp(W * 0.15, 84, 210), bh = clamp(H * 0.088, 40, 82);
+    const walking = b.walk >= 0, wk = walking ? Math.min(1, b.walk) : 0;
+    const lift = walking ? smoothstep(0, 0.12, wk) * (1 - smoothstep(0.88, 1, wk)) : 0;
+    const bob = walking ? Math.abs(Math.sin(wk * b.walkDur * 1.7)) * lift : 0;
+    const bx = b.u * W + parX * -0.017, base = groundY - H * 0.062 - lift * bh * 0.16 - bob * bh * 0.035;
+    const br = 1 + 0.018 * Math.sin(t * 0.85) * (1 - lift), hh = bh * br, f = bx < rootX ? 1 : -1;
+    const X = u => bx + f * u * bw * 0.5, Y = v => base + v * hh;
+    b.box = [bx - bw * 0.5, base - hh, bx + bw * 0.5, base];
+    // le dos d'une colline, la tête du côté de l'arbre
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(X(-1), Y(0.5)); ctx.lineTo(X(-1), Y(0));
+    ctx.bezierCurveTo(X(-0.96), Y(-0.5), X(-0.6), Y(-0.98), X(-0.12), Y(-1));
+    ctx.bezierCurveTo(X(0.36), Y(-1.01), X(0.72), Y(-0.8), X(0.86), Y(-0.5));
+    ctx.bezierCurveTo(X(0.93), Y(-0.33), X(1), Y(-0.16), X(1), Y(0));
+    ctx.lineTo(X(1), Y(0.5)); ctx.closePath();
+    ctx.fill();
+    // trois sapins sur son dos : ils montent et descendent avec son souffle
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    for (const [u, s2] of [[0.5, 0.2], [0.78, 0.26], [0.95, 0.16]]) {
+      const px = bez(-1, -0.96, -0.6, -0.12, u), py = bez(0, -0.5, -0.98, -1, u), tx = X(px), ty = Y(py) + 1, th = bh * s2, tw2 = th * 0.32;
+      ctx.moveTo(tx - tw2, ty); ctx.lineTo(tx, ty - th); ctx.lineTo(tx + tw2, ty); ctx.closePath();
+    }
+    ctx.fill();
+    // ses yeux : deux petits points, sombres le jour, des braises la nuit
+    const r = clamp(bh * 0.042, 1.6, 3.4), o = b.open * (b.blink > 0 ? 0.12 : 1);
+    const e1x = X(0.58) + b.look * r * 1.1, e2x = X(0.74) + b.look * r * 1.1, e1y = Y(-0.46), e2y = Y(-0.4);
+    b.ex = (e1x + e2x) / 2;
+    if (o < 0.04) return;
+    const wide = b.notice > 0 ? 1.25 : 1;
+    if (night > 0.35) {
+      ctx.globalCompositeOperation = 'lighter';
+      const eg = glow([255, 196, 120], 16);
+      drawGlow(ctx, eg, e1x, e1y, r * 5, 0.32 * o * night);
+      drawGlow(ctx, eg, e2x, e2y, r * 5, 0.32 * o * night);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(255,228,176,${(0.95 * o).toFixed(3)})`;
+    } else ctx.fillStyle = `rgba(16,10,20,${(0.9 * o).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(e1x, e1y, r * wide, r * wide * o, 0, 0, TAU);
+    ctx.moveTo(e2x + r, e2y); ctx.ellipse(e2x, e2y, r * wide, r * wide * o, 0, 0, TAU);
+    ctx.fill();
+    if (night <= 0.35 && o > 0.6) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.arc(e1x - r * 0.3, e1y - r * 0.35, r * 0.3, 0, TAU); ctx.arc(e2x - r * 0.3, e2y - r * 0.35, r * 0.3, 0, TAU); ctx.fill();
+    }
+  }
+
+  function drawPeeker(ctx, night) {
+    const p = peek;
+    if (!p.on || p.rise <= 0.01) return;
+    const r = p.r, x = p.x + p.hx, gy = soil(x), y = gy + r * 0.95 - p.rise * r * 1.9 - p.hopH;
+    ctx.save();
+    // il sort de terre : tout ce qui est sous le sol reste caché
+    ctx.beginPath(); ctx.rect(x - r * 3, y - r * 4, r * 6, gy + 1 - (y - r * 4)); ctx.clip();
+    const body = mixRgb([62, 82, 56], [30, 40, 46], night), leaf = mixRgb([92, 124, 72], [46, 66, 60], night);
+    ctx.fillStyle = rgba(leaf);
+    ctx.beginPath();
+    ctx.ellipse(x - r * 0.52, y - r * 0.86, r * 0.46, r * 0.19, -0.55, 0, TAU);
+    ctx.moveTo(x + r * 0.98, y - r * 0.86); ctx.ellipse(x + r * 0.52, y - r * 0.86, r * 0.46, r * 0.19, 0.55, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = rgba(body);
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.92, 0, 0, TAU); ctx.fill();
+    // les yeux : blancs le jour, deux lueurs vertes la nuit ; ils clignent et regardent ailleurs
+    const o = p.blink > 0 ? 0.15 : 1, ex = p.look * r * 0.14, er = r * 0.21;
+    if (night > 0.4) {
+      ctx.restore();
+      if (y - r * 0.15 > gy - er) return; // ses yeux ne luisent pas sous la terre
+      ctx.globalCompositeOperation = 'lighter';
+      const eg = glow([190, 255, 200], 12);
+      for (const s2 of [-1, 1]) drawGlow(ctx, eg, x + s2 * r * 0.33 + ex, y - r * 0.15, er * 2.4, 0.38 * o * night);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(220,255,224,0.92)';
+      ctx.beginPath();
+      for (const s2 of [-1, 1]) { const cx2 = x + s2 * r * 0.33 + ex; ctx.moveTo(cx2 + er * 0.8, y - r * 0.15); ctx.ellipse(cx2, y - r * 0.15, er * 0.8, er * 0.8 * o, 0, 0, TAU); }
+      ctx.fill();
+      return;
+    }
+    ctx.fillStyle = 'rgba(246,244,232,0.96)';
+    ctx.beginPath();
+    for (const s2 of [-1, 1]) { const cx2 = x + s2 * r * 0.33; ctx.moveTo(cx2 + er, y - r * 0.15); ctx.ellipse(cx2, y - r * 0.15, er, er * o, 0, 0, TAU); }
+    ctx.fill();
+    if (o > 0.5) {
+      ctx.fillStyle = 'rgba(20,16,22,0.95)';
+      ctx.beginPath();
+      for (const s2 of [-1, 1]) { const cx2 = x + s2 * r * 0.33 + ex * 1.4; ctx.moveTo(cx2 + er * 0.52, y - r * 0.13); ctx.arc(cx2, y - r * 0.13, er * 0.52, 0, TAU); }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   const sprouts = [], shooting = [], bursts = [];
   let pulses = [], trunkTaps = [], astreTaps = [], planted = 0;
   let wind = 0, userWind = 0, gust = 0, parX = 0;
@@ -669,6 +904,7 @@ export function create(api, meta, opts = {}) {
     }
     for (const sp of sprouts) sp.age += dt;
     updateSpirits(dt, t, night);
+    updateDwellers(dt, t, night);
     pulses = pulses.filter(p => t - p < tree.maxDist / VEL + 1);
     if (state === 'live') {
       if (nextPulse < 0) nextPulse = t + 8;
@@ -755,7 +991,10 @@ export function create(api, meta, opts = {}) {
     flock.draw(ctx, t, { W, H, color: rgba(mixRgb(mixRgb(top, bot, 0.3), [3, 2, 9], 0.78), 0.88) });
 
     const horizonTint = mixRgb(bot, [6, 5, 14], 0.55);
-    drawHill(ctx, hills[0], groundY - H * 0.16, H * 0.07, rgba(mixRgb(horizonTint, bot, 0.25)), -0.012);
+    const farCol = mixRgb(horizonTint, bot, 0.25);
+    if (state === 'live') drawWalker(ctx, t, night, rgba(mixRgb(farCol, [150, 160, 200], 0.1)));
+    drawHill(ctx, hills[0], groundY - H * 0.16, H * 0.07, rgba(farCol), -0.012);
+    if (state === 'live') { const bc = mixRgb(horizonTint, [4, 3, 10], 0.36); drawBeast(ctx, t, night, rgba(bc), rgba(mixRgb(bc, [2, 2, 6], 0.35))); }
     drawHill(ctx, hills[1], groundY - H * 0.08, H * 0.06, rgba(mixRgb(horizonTint, [4, 3, 10], 0.45)), -0.022);
 
     for (const s of spirits) if (s.behind && s.state !== 'sit' && s.state !== 'climb' && s.state !== 'down') drawSpirit(ctx, s, night);
@@ -769,6 +1008,7 @@ export function create(api, meta, opts = {}) {
     ctx.fillRect(0, groundY + H * 0.03, W, H);
     if (state !== 'seed') drawRoots(ctx, t, night, mixRgb([5, 4, 11], bot, 0.06));
     for (const s of spirits) if (!s.behind && s.state !== 'sit' && s.state !== 'climb' && s.state !== 'down') drawSpirit(ctx, s, night);
+    if (state === 'live') drawPeeker(ctx, night);
     drawGrass(ctx, t, night);
     drawSprouts(ctx, t, night);
     if (state === 'live' && api.rootsOpen()) drawDoor(ctx, t);
@@ -1184,7 +1424,8 @@ export function create(api, meta, opts = {}) {
       }
       ctx.globalCompositeOperation = 'lighter';
       for (const e of P.values()) {
-        ctx.strokeStyle = `rgba(255,214,140,${[0.62, 0.44, 0.27, 0.1][e.lv]})`;
+        // (les tronçons épais luisent plus doucement : sur le tronc, une lueur ; au bout des brindilles, des étincelles)
+        ctx.strokeStyle = `rgba(255,214,140,${([0.62, 0.44, 0.27, 0.1][e.lv] * clamp(6 / e.w, 0.38, 1)).toFixed(3)})`;
         ctx.lineWidth = e.w;
         ctx.stroke(e.path);
       }
@@ -1623,6 +1864,26 @@ export function create(api, meta, opts = {}) {
       } else {
         audio.note(f.idx, { type: 'soft', vel: 0.1, dur: 1.6 });
         api.toast({ kicker: 'Pas encore mûr', title: f.realm.title, text: f.realm.sub + ' Ce fruit mûrit encore : reviens bientôt.', ms: 5200 });
+      }
+      return;
+    }
+    // le guetteur qu'on touche bondit et replonge ; la colline qu'on touche ouvre les yeux, et, s'ils l'étaient, te regarde
+    // (après les fruits : un fruit qui pend devant elle reste un voyage ; on touche son dos, pas le ciel autour)
+    if (peek.on && peek.stage < 3 && Math.hypot(p.x - (peek.x + peek.hx), p.y - (soil(peek.x) - peek.r)) < peek.r * 2.4 + 10) {
+      peek.stage = 3; peek.t = 0; peek.fast = true;
+      audio.note(9, { type: 'pluck', vel: 0.07, dur: 0.5, oct: 1 });
+      return;
+    }
+    const bb = beast.box;
+    if (bb && p.y < bb[3] + 4 && ((p.x - (bb[0] + bb[2]) / 2) / ((bb[2] - bb[0]) / 2 + 8)) ** 2 + ((p.y - bb[3]) / (bb[3] - bb[1] + 10)) ** 2 < 1) {
+      if (beast.open > 0.5) {
+        beast.notice = 3.5; beast.nx = p.x;
+        audio.note(-7, { type: 'soft', vel: 0.12, dur: 3.5, oct: -1, send: 0.5 });
+        audio.note(2, { type: 'glass', vel: 0.05, dur: 2.5, at: 0.35 });
+        secrets.find('colline');
+      } else {
+        beast.eyesT = 6;
+        audio.note(-5, { type: 'soft', vel: 0.08, dur: 3, oct: -1, send: 0.5 });
       }
       return;
     }
