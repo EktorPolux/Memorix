@@ -169,7 +169,11 @@ export function create(api) {
     if (wash.t < 1.75) return;
     wash = null; calm = 40;
     A.fill(1); B.fill(0);
-    paintCell(gx, gy, 16 / cs);
+    // deux touches qui se chevauchent, de biais : au-delà de cinq cellules de rayon la goutte s'étoufferait, et parfaitement
+    // ronde elle vivrait sans jamais se diviser. L'angle change à chaque fois : ses filles ne s'alignent pas sur la grille
+    const a = (((Math.random() * 4) | 0) * Math.PI) / 2 + 0.35 + Math.random() * 0.87, ox = Math.cos(a) * 1.35, oy = Math.sin(a) * 1.35;
+    paintCell(gx - ox, gy - oy, 3);
+    paintCell(gx + ox, gy + oy, 2.6);
     sparks.push({ x: gx * cs, y: gy * cs, age: 0 });
     reg = 0; omegaUntil = -1;
     F = REGIMES[0].f; Kk = REGIMES[0].k;
@@ -188,14 +192,16 @@ export function create(api) {
       Kk = lerp(from.k, to.k, m);
     }
     calm = Math.max(0, calm - dt);
-    // les feux follets écrivent la chimie en passant (peu à peu, dans une eau qu'on vient de rendre vierge)
+    // les feux follets écrivent la chimie en passant (dans une eau qu'on vient de rendre vierge, ils laissent dix secondes à
+    // la goutte du milieu, puis s'y remettent peu à peu)
+    const verve = wash || calm > 30 ? 0 : 6 - 5.4 * Math.min(1, calm / 20);
     for (const w of wisps) {
       const a = noise.n3(w.x * 0.002, w.y * 0.002, t * 0.06 + w.sd) * TAU * 1.5;
       w.x += Math.cos(a) * 34 * dt;
       w.y += Math.sin(a) * 34 * dt;
       if (w.x < 0) w.x += W; if (w.x > W) w.x -= W;
       if (w.y < 0) w.y += H; if (w.y > H) w.y -= H;
-      if (!wash && Math.random() < dt * (6 - 5.4 * Math.min(1, calm / 20))) paintAt(w.x, w.y, 1.6);
+      if (Math.random() < dt * verve) paintAt(w.x, w.y, 1.6);
     }
     // si la matière s'éteint, une pluie de spores la ranime
     if (engine.frame % 90 === 0 && !wash && !calm) {
