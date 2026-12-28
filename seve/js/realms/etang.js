@@ -194,8 +194,7 @@ export function create(api) {
 
   function update(dt, t) {
     const night = 0.5 - 0.5 * Math.cos((t / CYCLE) * TAU);
-    waveStep();
-    if (q > 0.7) waveStep();
+    if (engine.tick) { waveStep(); if (q > 0.7) waveStep(); }
     for (const f of fish) updateFish(f, dt, t);
     // averses : de temps en temps, le ciel tambourine
     nextRain -= dt;

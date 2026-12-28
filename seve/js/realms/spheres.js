@@ -299,6 +299,7 @@ export function create(api) {
   function worlds() { return rebirth ? planets.concat(rebirth.fly.map(f => f.p)) : planets; }
   // la traînée garde les dernières positions
   function mark(p) {
+    if (!engine.tick) return;
     p.trail[p.ti * 2] = p.x; p.trail[p.ti * 2 + 1] = p.y;
     p.ti = (p.ti + 1) % TRAIL; p.tn = Math.min(TRAIL, p.tn + 1);
   }

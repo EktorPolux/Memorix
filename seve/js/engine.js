@@ -198,7 +198,7 @@ export function createEngine(canvas) {
   const eng = {
     canvas, ctx, W: 0, H: 0, dpr: 1,
     baseDpr: Math.min(window.devicePixelRatio || 1, 2),
-    dprScale: 1, quality: 1, t: 0, frame: 0, scene: null, paused: false,
+    dprScale: 1, quality: 1, t: 0, frame: 0, tick: true, scene: null, paused: false,
     lastInput: performance.now(),
     coarse: window.matchMedia && matchMedia('(pointer: coarse)').matches,
     input: { x: -1e4, y: -1e4, px: -1e4, py: -1e4, vx: 0, vy: 0, down: false, inside: false, type: 'mouse', pointers: new Map() },
@@ -278,12 +278,20 @@ export function createEngine(canvas) {
   const governed = !params.has('hq');
   const timeScale = clamp(parseFloat(params.get('vitesse')) || 1, 0.1, 10); // pour observer les cycles longs
   const baseQuality = eng.quality, memo = new Map();
-  let sceneKey = null, last = performance.now(), avg = 16.7, sinceChange = 0, raf = 0;
+  let sceneKey = null, last = performance.now(), avg = 16.7, sinceChange = 0, raf = 0, beat = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
     let ms = now - last;
+    // au-delà de cent images par seconde (les écrans à 120 Hz), on en saute une sur deux : soixante images régulières
+    // valent mieux que cent vingt qui trébuchent, et le téléphone chauffe deux fois moins
+    if (ms < 10) return;
     last = now;
     if (ms > 250) ms = 16.7;
+    // certaines simulations avancent d'un cran par image (le sable, le blob, les ondes, la chimie) : soixante crans par
+    // seconde au plus, pour qu'elles aillent à la même vitesse sur tous les écrans
+    beat = Math.min(beat + ms * 0.06, 2);
+    eng.tick = beat > 0.93;
+    if (eng.tick) beat = Math.max(0, beat - 1);
     avg = avg * 0.95 + ms * 0.05;
     sinceChange += ms;
     if (governed && sinceChange > 2500) {

@@ -356,10 +356,12 @@ export function create(api) {
   }
 
   function update(dt, t) {
-    if (input.down && input.pointers.size) for (const p of input.pointers.values()) pour(p.x, p.y);
     if (solve) stepSolve(dt);
-    stepWorld();
-    if (q > 0.75) stepWorld();
+    if (engine.tick) {
+      if (input.down && input.pointers.size) for (const p of input.pointers.values()) pour(p.x, p.y);
+      stepWorld();
+      if (q > 0.75) stepWorld();
+    }
     if (engine.frame % 8 === 0 && !solve) seekStone();
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.94; s.vy *= 0.94; if (s.age > 1.2) sparks.splice(i, 1); }
     // des braises s'échappent du feu et de la lave, montent en dansant et s'éteignent

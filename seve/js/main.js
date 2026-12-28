@@ -4,7 +4,7 @@ import { audio } from './audio.js';
 import { secrets } from './secrets.js';
 import { memory } from './memory.js';
 import { compose, garder, recueil } from './murmures.js';
-import { toast, titleCard, hideTitleCard, setRealmLabel, renderCarnet, setBadge } from './ui.js';
+import { toast, clearToasts, titleCard, hideTitleCard, setRealmLabel, renderCarnet, setBadge } from './ui.js';
 
 export const REALMS = [
   { id: 'arbre', file: './realms/arbre.js', ready: true, color: '#d9c7ff', short: 'Arbre',
@@ -265,6 +265,7 @@ async function go(id, opts = {}) {
   modP.catch(() => {});
   if (current) await irisOut(from, meta.color);
   hideTitleCard();
+  clearToasts(); // ce qu'on a eu le temps de lire ne nous suit pas dans le monde d'après
   let mod;
   try { mod = await modP; } catch (err) {
     console.error(err);
@@ -307,7 +308,7 @@ function updateChrome() {
     label.textContent = "L'Arbre";
   }
   resetBtn.hidden = !current?.instance?.reset;
-  setRealmLabel(current ? current.meta.title + (current.extra ? ' · ' + current.extra : '') : '');
+  setRealmLabel(current ? current.meta.title : '', current ? current.extra : '');
 }
 
 window.addEventListener('hashchange', () => { if (started) go(realmFromHash()); });
@@ -328,13 +329,22 @@ document.body.classList.toggle('muted', audio.muted);
 $('btn-help').addEventListener('click', () => api.showTitle());
 $('btn-voyage').addEventListener('click', () => { if (started) setTour(!tour.on); });
 const carnet = $('carnet');
+let carnetFrom = null;
 function openCarnet() {
   const shown = REALMS.filter(r => !r.hidden || r.ready).map(r => ({ ...r, locked: r.id === 'racines' && !rootsOpen() }));
   renderCarnet({ realms: shown, secrets, souvenirs, murmures: recueil(), lockedText: `scellé · ${ROOTS_AT} secrets l'ouvrent`, onGo: id => { closeCarnet(); api.go(id); } });
+  carnetFrom = document.activeElement;
+  // tant que le carnet est ouvert, le clavier n'en sort pas ; en le fermant, on revient où l'on était
+  for (const el of $('ui').children) if (el !== carnet) el.inert = true;
   carnet.hidden = false;
   $('carnet-close').focus();
 }
-function closeCarnet() { carnet.hidden = true; }
+function closeCarnet() {
+  if (carnet.hidden) return;
+  carnet.hidden = true;
+  for (const el of $('ui').children) el.inert = false;
+  (carnetFrom && carnetFrom !== document.body ? carnetFrom : $('btn-carnet')).focus({ preventScroll: true });
+}
 $('btn-carnet').addEventListener('click', openCarnet);
 $('carnet-close').addEventListener('click', closeCarnet);
 carnet.addEventListener('click', e => { if (e.target === carnet) closeCarnet(); });

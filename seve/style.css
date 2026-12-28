@@ -95,9 +95,9 @@ body.pre #back,body.pre #tools,body.pre #realm-label{opacity:0;pointer-events:no
 @keyframes breathe{0%,100%{opacity:.35;}50%{opacity:1;}}
 
 #realm-label{
-  position:absolute;left:calc(18px + var(--sal));bottom:calc(16px + var(--sab));
+  position:absolute;left:calc(6px + var(--sal));bottom:calc(8px + var(--sab));padding:8px 12px;
   font-size:9.5px;letter-spacing:3px;text-transform:uppercase;color:rgba(239,233,255,.6);
-  transition:opacity .6s;max-width:70vw;text-shadow:0 0 3px rgba(4,3,12,.85),0 1px 8px rgba(4,3,12,.6),0 0 18px rgba(4,3,12,.35);
+  transition:opacity .6s;max-width:calc(100vw - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px rgba(4,3,12,.85),0 1px 8px rgba(4,3,12,.6),0 0 18px rgba(4,3,12,.35);
 }
 
 /* Murmures : le poème d'un tableau qu'on contemple */
@@ -257,6 +257,7 @@ button.thumb:hover img{transform:scale(1.05);}
   #back-label{display:none;}
   #btn-reset{margin-right:0;}
   #back{width:40px;padding:0;}
+  #realm-label.etat .lieu{display:none;}
   #tc-hint{letter-spacing:1.6px;}
 }
 @media (prefers-reduced-motion:reduce){

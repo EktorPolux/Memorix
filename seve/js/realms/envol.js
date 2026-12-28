@@ -1646,8 +1646,8 @@ export function create(api) {
     const fg = glow([226, 255, 150], 12);
     for (let i = flies.length - 1; i >= 0; i--) {
       const f = flies[i];
-      f.life += 1 / 60;
-      f.y -= f.vy / 60;
+      f.life += dtD;
+      f.y -= f.vy * dtD;
       f.x += Math.sin(t * 1.3 + f.ph) * 0.4 - cam.turn * 2.2;
       const k = Math.min(1, f.life / 1.2) * Math.max(0, 1 - Math.max(0, f.life - f.max + 1.5) / 1.5);
       const blink = 0.55 + 0.45 * Math.sin(t * 3.1 + f.ph);

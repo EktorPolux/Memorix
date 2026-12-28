@@ -13,8 +13,12 @@ export function toast({ kicker = 'Secret trouvé', title = '', text = '', ms = 7
   if (text) { const d = document.createElement('p'); d.className = 'd'; d.textContent = text; el.append(d); }
   box.prepend(el);
   while (box.children.length > 3) box.lastChild.remove();
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 900); }, ms + 5000); // le temps de lire, et de rêver un peu
+  el.shownAt = performance.now();
+  setTimeout(() => fadeToast(el), ms + 5000); // le temps de lire, et de rêver un peu
 }
+function fadeToast(el) { el.classList.add('out'); setTimeout(() => el.remove(), 900); }
+// on change de monde : les notifications déjà lues (plus de quatre secondes à l'écran) s'effacent
+export function clearToasts() { for (const el of $('toasts').children) if (performance.now() - el.shownAt > 4000) fadeToast(el); }
 
 export function setBadge(n, pop = false) {
   const b = $('secret-count');
@@ -44,7 +48,16 @@ export function titleCard(meta, { hold = 4200 } = {}) {
 }
 export function hideTitleCard() { clearTimeout(tcTimer); $('title-card').classList.remove('show'); }
 
-export function setRealmLabel(text) { const el = $('realm-label'); if (el) el.textContent = text; }
+// le lieu, puis ce qui s'y passe ; sur un petit écran, il n'y a de place que pour le second (voir le style)
+export function setRealmLabel(place, state = '') {
+  const el = $('realm-label');
+  if (!el) return;
+  const a = document.createElement('span'), b = document.createElement('span');
+  a.className = 'lieu'; a.textContent = place + (state ? ' · ' : '');
+  b.textContent = state;
+  el.classList.toggle('etat', !!state);
+  el.replaceChildren(a, b);
+}
 
 // Carnet de voyage : un souvenir en image de chaque lieu visité, ses secrets trouvés, et des indices pour les autres
 export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', souvenirs = {}, murmures = [] }) {

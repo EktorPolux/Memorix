@@ -256,7 +256,7 @@ export function create(api) {
 
   function update(dt, t) {
     modeT += dt;
-    const n = q < 0.8 ? 1 : 2;
+    const n = !engine.tick ? 0 : q < 0.8 ? 1 : 2;
     for (let k = 0; k < n; k++) step();
     if (engine.frame % 6 === 0) for (let i = 0; i < salt.length; i++) if (salt[i] > 0) salt[i] = Math.max(0, salt[i] - 0.1);
     for (let i = grains.length - 1; i >= 0; i--) {

@@ -205,7 +205,7 @@ export function create(api) {
     }
     // autant d'étapes que le temps le permet
     // (pendant que l'eau s'éclaircit, deux suffisent : la chimie ne doit pas aller plus vite que l'onde)
-    if (wash) { step(); step(); } else {
+    if (!engine.tick) { /* un écran rapide : la chimie attend l'image suivante */ } else if (wash) { step(); step(); } else {
       const t0 = performance.now();
       for (let k = 0; k < stepsPF; k++) step();
       const ms = (performance.now() - t0) / stepsPF;
