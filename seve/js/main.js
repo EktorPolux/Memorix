@@ -63,6 +63,10 @@ export const REALMS = [
     hint: ['Promène ta lanterne', 'Touche une racine · pour y envoyer la sève', 'Touche le cœur · pour y plonger'] },
 ];
 
+// À l'essai, seulement si l'adresse le demande : ?lisible (des textes plus grands), ?lentille (une lumière de film)
+const essais = new URLSearchParams(location.search);
+if (essais.has('lisible')) await import('../essai/lisible.js').catch(err => console.error(err));
+
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const resetBtn = $('btn-reset'), undoEl = $('undo');
@@ -460,5 +464,6 @@ function seuilStart() {
 api.seuilStart = seuilStart;
 document.body.classList.add('pre');
 setBadge(secrets.count());
+if (essais.has('lentille')) import('../essai/lentille.js').then(m => m.lentille(engine, () => document.body.dataset.realm, raison => toast({ kicker: 'Essai', title: raison === 'ici' ? 'La lentille se retire ici' : 'La lentille se retire', text: raison === 'perdue' ? 'La carte graphique a dû la lâcher. Tout continue sans elle.' : 'Ton appareil peinait avec elle. Tout continue sans elle.', ms: 1000 }))).catch(err => console.error(err));
 engine.start();
 go('arbre', { intro: true }).then(checkClock);
