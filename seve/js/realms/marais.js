@@ -28,6 +28,7 @@ export function create(api) {
   let reg = 0, regT = 0, from = REGIMES[0], to = REGIMES[0], F = to.f, Kk = to.k, mix = 1, omegaUntil = -1;
   let stepsPF = 6, labelTaps = [], stroke = null, lastBubble = 0, drawn = false;
   const wisps = [], sparks = [];
+  let wash = null, calm = 0; // le marais recommence (plus bas), et la pluie de spores attend un peu
   // palette : de l'eau noire à l'ivoire, avec un liseré d'or
   const lut = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -66,6 +67,7 @@ export function create(api) {
     W = w; H = h;
     cs = clamp(Math.round(Math.sqrt((W * H) / (68000 * q))), 3, 6);
     const nc = Math.ceil(W / cs) + 2, nr = Math.ceil(H / cs) + 2;
+    if (A && nc === cols && nr === rows) return; // seule la finesse de l'image a changé
     const old = A ? { A, B, cols, rows } : null;
     cols = nc; rows = nr;
     A = new Float32Array(cols * rows).fill(1); B = new Float32Array(cols * rows);
@@ -147,9 +149,37 @@ export function create(api) {
   }
   setRegime(REGIMES[0], true);
 
+  // ——— Recommencer : une eau vierge. Une onde claire part du milieu ; derrière elle il n'y a plus que l'eau noire, et une
+  // seule goutte de vie, au centre, qui se divise, encore et encore, jusqu'à tout remplir.
+  function reset() {
+    if (wash) return null;
+    const kept = [A, B].map(a => a.slice()), was = { from, to, F, Kk, mix, reg, regT, omegaUntil };
+    wash = { t: 0 };
+    stroke = null;
+    audio.noise({ freq: 500, q: 0.6, dur: 1.8, vel: 0.07, type: 'lowpass', sweep: 2.4 });
+    return {
+      title: 'Une eau vierge', more: 'Une seule goutte de vie, au milieu.',
+      undo() { wash = null; calm = 0; A.set(kept[0]); B.set(kept[1]); ({ from, to, F, Kk, mix, reg, regT, omegaUntil } = was); api.label(`Régime ${to.g} · ${to.name}`); },
+    };
+  }
+  function stepWash(dt) {
+    wash.t += dt;
+    const gx = cols / 2, gy = rows * 0.46, end = Math.hypot(gx, rows - gy), R = (wash.t / 1.3) * end, k = Math.exp(-dt * 13);
+    for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) if ((x - gx) * (x - gx) + (y - gy) * (y - gy) < R * R) B[i] *= k;
+    if (wash.t < 1.75) return;
+    wash = null; calm = 40;
+    A.fill(1); B.fill(0);
+    paintCell(gx, gy, 16 / cs);
+    sparks.push({ x: gx * cs, y: gy * cs, age: 0 });
+    reg = 0; omegaUntil = -1;
+    F = REGIMES[0].f; Kk = REGIMES[0].k;
+    setRegime(REGIMES[0], true);
+  }
+
   function update(dt, t) {
     regT += dt;
-    if (omegaUntil > 0 && t > omegaUntil) { omegaUntil = -1; reg = (reg + 1) % REGIMES.length; setRegime(REGIMES[reg]); }
+    if (wash) stepWash(dt);
+    else if (omegaUntil > 0 && t > omegaUntil) { omegaUntil = -1; reg = (reg + 1) % REGIMES.length; setRegime(REGIMES[reg]); }
     else if (omegaUntil < 0 && regT > REGIME_LEN) { reg = (reg + 1) % REGIMES.length; setRegime(REGIMES[reg]); }
     if (mix < 1) {
       mix = Math.min(1, mix + dt / 8);
@@ -157,26 +187,30 @@ export function create(api) {
       F = lerp(from.f, to.f, m);
       Kk = lerp(from.k, to.k, m);
     }
-    // les feux follets écrivent la chimie en passant
+    calm = Math.max(0, calm - dt);
+    // les feux follets écrivent la chimie en passant (peu à peu, dans une eau qu'on vient de rendre vierge)
     for (const w of wisps) {
       const a = noise.n3(w.x * 0.002, w.y * 0.002, t * 0.06 + w.sd) * TAU * 1.5;
       w.x += Math.cos(a) * 34 * dt;
       w.y += Math.sin(a) * 34 * dt;
       if (w.x < 0) w.x += W; if (w.x > W) w.x -= W;
       if (w.y < 0) w.y += H; if (w.y > H) w.y -= H;
-      if (Math.random() < dt * 6) paintAt(w.x, w.y, 1.6);
+      if (!wash && Math.random() < dt * (6 - 5.4 * Math.min(1, calm / 20))) paintAt(w.x, w.y, 1.6);
     }
     // si la matière s'éteint, une pluie de spores la ranime
-    if (engine.frame % 90 === 0) {
+    if (engine.frame % 90 === 0 && !wash && !calm) {
       let sum = 0;
       for (let i = 0; i < B.length; i += 37) sum += B[i];
       if (sum / (B.length / 37) < 0.02) seedRandom(10);
     }
     // autant d'étapes que le temps le permet
-    const t0 = performance.now();
-    for (let k = 0; k < stepsPF; k++) step();
-    const ms = (performance.now() - t0) / stepsPF;
-    stepsPF = clamp(Math.round(9 / Math.max(ms, 0.05)), 2, 12);
+    // (pendant que l'eau s'éclaircit, deux suffisent : la chimie ne doit pas aller plus vite que l'onde)
+    if (wash) { step(); step(); } else {
+      const t0 = performance.now();
+      for (let k = 0; k < stepsPF; k++) step();
+      const ms = (performance.now() - t0) / stepsPF;
+      stepsPF = clamp(Math.round(9 / Math.max(ms, 0.05)), 2, 12);
+    }
     for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].age += dt; if (sparks[i].age > 1) sparks.splice(i, 1); }
   }
 
@@ -312,7 +346,7 @@ export function create(api) {
   }
 
   function down(p) {
-    if (p.y < 110 && Math.abs(p.x - W / 2) < 170) return; // l'inscription du régime
+    if (wash || (p.y < 110 && Math.abs(p.x - W / 2) < 170)) return; // l'inscription du régime
     stroke = { pts: [[p.x, p.y]] };
     paintAt(p.x, p.y, Math.max(2, 10 / cs));
     audio.note(Math.floor(Math.random() * 5), { type: 'drop', vel: 0.12, dur: 0.5, pan: (p.x / W) * 2 - 1 });
@@ -375,7 +409,7 @@ export function create(api) {
   }
 
   return {
-    resize, update, draw, down, move, up, tap,
+    resize, update, draw, down, move, up, tap, reset,
     words: { turing: () => { omegaUntil = engine.t + 45; setRegime(OMEGA, true); secrets.find('omega'); } },
     destroy() {},
   };

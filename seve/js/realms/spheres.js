@@ -20,16 +20,23 @@ export function create(api) {
   const planets = [], comets = [], sparks = [], links = [];
   let aim = null, starTaps = [], dance = null, starPulse = 0, meridianGlow = 0;
   let nextComet = 25, lastCount = -1, resonanceFound = secrets.has('resonance');
+  // « neuf » : le ciel du premier soir, ou l'étoile seule, tant qu'on n'y a rien lancé ; rebirth : il recommence (plus bas)
+  let neuf = null, rebirth = null;
+  const r0 = () => Math.min(W, H) * 0.25; // l'orbite de référence
 
   function resize(w, h) {
-    const sx = w / (W || w), sy = h / (H || h);
+    const ocx = cx, ocy = cy, or = r0();
     W = w; H = h;
-    const ocx = cx, ocy = cy;
     cx = W / 2; cy = H / 2 + (H > W ? -10 : 8);
-    const r0 = Math.min(W, H) * 0.25;
-    GM = (4 * Math.PI * Math.PI * r0 * r0 * r0) / 36; // une orbite de rayon r0 dure 6 s
+    const r = r0(), k = r / or;
+    GM = (4 * Math.PI * Math.PI * r * r * r) / 36; // une orbite de rayon r0 dure 6 s
     starR = clamp(Math.min(W, H) * 0.022, 9, 18);
-    for (const p of planets) { p.x = cx + (p.x - ocx) * sx; p.y = cy + (p.y - ocy) * sy; }
+    // l'écran tourne ou change de taille : tout le ciel suit l'étoile, sans déformer une seule orbite
+    for (const p of [...worlds(), ...comets]) {
+      p.x = cx + (p.x - ocx) * k; p.y = cy + (p.y - ocy) * k; p.vx *= k; p.vy *= k;
+      if (p.trail) for (let i = 0; i < p.trail.length; i += 2) { p.trail[i] = cx + (p.trail[i] - ocx) * k; p.trail[i + 1] = cy + (p.trail[i + 1] - ocy) * k; }
+    }
+    if (rebirth) for (const f of rebirth.fly) f.r *= k;
     buildSky();
   }
 
@@ -275,14 +282,25 @@ export function create(api) {
     return clamp(Math.round(-Math.log2(o.T / 6) * 5) + 5, 0, 16);
   }
 
-  function addPlanet(x, y, vx, vy) {
+  function makePlanet(x, y, vx, vy) {
     const r = 3.5 + Math.random() * 4.5;
     const dist = Math.hypot(x - cx, y - cy);
     const hue = (200 + (dist / Math.min(W, H)) * 300 + Math.random() * 40) % 360;
-    const p = { x, y, vx, vy, r, m: r * r * r * 0.0000045, c: hslToRgb(hue, 70, 66), trail: new Float32Array(TRAIL * 2), ti: 0, tn: 0, born: engine.t, side: Math.sign(x - cx) || 1, flash: 0, ring: Math.random() < 0.2 };
+    return { x, y, vx, vy, r, m: r * r * r * 0.0000045, c: hslToRgb(hue, 70, 66), trail: new Float32Array(TRAIL * 2), ti: 0, tn: 0, born: engine.t, side: Math.sign(x - cx) || 1, flash: 0, ring: Math.random() < 0.2 };
+  }
+  function addPlanet(x, y, vx, vy) {
+    const p = makePlanet(x, y, vx, vy);
     planets.push(p);
+    neuf = null;
     audio.note(degreeFor(p), { type: 'glass', vel: 0.1, dur: 2.2, pan: ((x - cx) / W) * 2 });
     return p;
+  }
+  // tous les mondes : ceux qui tournent, et ceux qui rentrent dans l'étoile ou en sortent
+  function worlds() { return rebirth ? planets.concat(rebirth.fly.map(f => f.p)) : planets; }
+  // la traînée garde les dernières positions
+  function mark(p) {
+    p.trail[p.ti * 2] = p.x; p.trail[p.ti * 2 + 1] = p.y;
+    p.ti = (p.ti + 1) % TRAIL; p.tn = Math.min(TRAIL, p.tn + 1);
   }
 
   function accel(px, py, self) {
@@ -344,9 +362,62 @@ export function create(api) {
       }
     }
     for (let i = planets.length - 1; i >= 0; i--) if (planets[i].dead) planets.splice(i, 1);
-    for (const p of planets) {
-      p.trail[p.ti * 2] = p.x; p.trail[p.ti * 2 + 1] = p.y;
-      p.ti = (p.ti + 1) % TRAIL; p.tn = Math.min(TRAIL, p.tn + 1);
+    for (const p of planets) mark(p);
+  }
+
+  // ——— Recommencer : les mondes rentrent un à un dans l'étoile, en spirale ; elle s'embrase, et trois autres en sortent
+  // pour rejoindre leur orbite. Si le ciel est déjà neuf, l'étoile reste seule.
+  function reset() {
+    if (rebirth) return null;
+    const kept = planets.map(p => ({ ...p, trail: p.trail.slice() })), was = neuf, alone = neuf === 'ciel' && planets.length > 0;
+    dance = null; aim = null; links.length = 0;
+    const list = [...planets].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)), gap = Math.min(0.12, 0.9 / list.length);
+    rebirth = { t: 0, queue: list.map((p, i) => ({ p, at: i * gap })), fly: [], born: !alone, n: 0 };
+    neuf = alone ? 'vide' : 'ciel';
+    audio.noise({ freq: 260, q: 0.7, dur: 2.2, vel: 0.1, type: 'lowpass', sweep: 3 });
+    return {
+      title: alone ? 'Une étoile, et rien d\'autre' : 'Le ciel du premier soir',
+      more: alone ? 'À toi de lancer les mondes.' : 'Encore une fois : l\'étoile seule.',
+      undo() { rebirth = null; dance = null; neuf = was; links.length = 0; planets.splice(0, planets.length, ...kept); },
+    };
+  }
+  function stepRebirth(dt) {
+    const b = rebirth;
+    b.t += dt;
+    while (b.queue.length && b.t >= b.queue[0].at) {
+      const { p } = b.queue.shift(), i = planets.indexOf(p);
+      if (i < 0) continue;
+      planets.splice(i, 1);
+      const dx = p.x - cx, dy = p.y - cy, r = Math.hypot(dx, dy) || 1;
+      b.fly.push({ p, t: 0, dur: 1.2, a: Math.atan2(dy, dx), r, w: clamp((dx * p.vy - dy * p.vx) / (r * r), -6, 6), out: false });
+    }
+    for (let i = b.fly.length - 1; i >= 0; i--) {
+      const f = b.fly[i], p = f.p, k = Math.min(1, (f.t += dt) / f.dur), u = 1 - k, s = Math.sign(f.w) || 1;
+      // à l'aller, l'angle part à la vitesse de l'orbite puis s'emballe ; au retour il s'apaise jusqu'à elle
+      const r = f.out ? lerp(f.r, starR, u * u * u) : f.r * (1 - k * k * k), a = f.out ? f.a - f.w * f.dur * u - s * 1.6 * u * u : f.a + f.w * f.dur * k + s * 2.8 * k * k * k;
+      p.x = cx + Math.cos(a) * r; p.y = cy + Math.sin(a) * r;
+      mark(p);
+      if (k < 1) continue;
+      b.fly.splice(i, 1);
+      if (f.out) {
+        p.vx = -Math.sin(a) * f.w * r; p.vy = Math.cos(a) * f.w * r;
+        planets.push(p);
+        audio.note(degreeFor(p), { type: 'glass', vel: 0.09, dur: 2.4, send: 0.5, pan: ((p.x - cx) / W) * 2 });
+      } else {
+        starPulse = Math.max(starPulse, 0.8);
+        if (b.n++ < 8) audio.note(9 - b.n, { type: 'bell', vel: 0.05, dur: 1.8, oct: -1, send: 0.5 });
+        for (let j = 0; j < 8; j++) { const g = Math.random() * TAU; sparks.push({ x: cx, y: cy, vx: Math.cos(g) * 120, vy: Math.sin(g) * 120, c: p.c, age: 0, life: 0.9 }); }
+      }
+    }
+    if (b.queue.length || b.fly.length) return;
+    if (!b.born) { rebirth = null; return; }
+    b.born = false;
+    starPulse = 1.8;
+    for (const o of firstWorlds()) {
+      const p = makePlanet(o.x, o.y, o.vx, o.vy), r = Math.hypot(o.x - cx, o.y - cy);
+      p.given = true; p.born -= 30;
+      p.x = cx; p.y = cy;
+      b.fly.push({ p, t: 0, dur: 1.5, a: Math.atan2(o.y - cy, o.x - cx), r, w: Math.hypot(o.vx, o.vy) / r, out: true });
     }
   }
 
@@ -400,6 +471,7 @@ export function create(api) {
       nextComet -= dt;
       if (nextComet <= 0) { spawnComet(); nextComet = 40 + Math.random() * 30; }
     }
+    if (rebirth) stepRebirth(dt);
     for (let i = comets.length - 1; i >= 0; i--) {
       const c = comets[i];
       c.age += dt;
@@ -461,7 +533,8 @@ export function create(api) {
     ctx.beginPath(); ctx.moveTo(cx, cy - starR * 1.6); ctx.lineTo(cx, 0); ctx.stroke();
 
     // traînées (pendant la danse, le ciel retient son souffle : les planètes s'effacent)
-    for (const p of planets) {
+    const all = worlds();
+    for (const p of all) {
       if (p.tn < 2 || dance) continue;
       const step = 40;
       ctx.globalCompositeOperation = 'lighter';
@@ -492,16 +565,16 @@ export function create(api) {
 
     // planètes : leur surface qui tourne, la nuit tournée à l'opposé de l'étoile, une lueur d'atmosphère, des anneaux
     rowBudget = engine.quality >= 0.9 ? 12 : 6;
-    if (!dance && planets.length) {
+    if (!dance && all.length) {
       // la surface d'un monde tourne lentement : recalculée une image sur deux (trois si l'appareil peine), et jamais plus
       // de six mondes par image, à tour de rôle — le ciel peut se remplir sans que le dessin s'alourdisse
-      const hi = engine.quality >= 0.9, every = hi ? 2 : 3, n = planets.length, s0 = engine.frame % n;
+      const hi = engine.quality >= 0.9, every = hi ? 2 : 3, n = all.length, s0 = engine.frame % n;
       let budget = hi ? 6 : 4;
       for (let j = 0; j < n && budget > 0; j++) {
-        const p = planets[(s0 + j) % n];
+        const p = all[(s0 + j) % n];
         if (p.view && p.tex && engine.frame - p.view.f >= every) { renderPlanet(p, t, planetS(p)); budget--; }
       }
-      for (const p of planets) drawPlanet(ctx, p, t);
+      for (const p of all) drawPlanet(ctx, p, t);
     }
     // comètes
     for (const c of comets) {
@@ -666,7 +739,6 @@ export function create(api) {
   }
 
   // le ciel se souvient des mondes que tu y as lancés (positions et vitesses rapportées à l'orbite de référence)
-  const r0 = () => Math.min(W, H) * 0.25;
   const saved = api.memory?.get('spheres');
   if (saved && Array.isArray(saved.planets) && saved.planets.length) {
     const k = r0();
@@ -676,19 +748,27 @@ export function create(api) {
     }
   }
   // sinon, un ciel déjà habité à l'arrivée : trois mondes sur des orbites différentes
-  if (!planets.length) [0.5, 0.78, 1.15].forEach((k, i) => {
-    const r = Math.min(W, H) * 0.25 * k, a = i * 2.1 + 0.4;
-    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, v = Math.sqrt(GM / r) * (0.95 + i * 0.04);
-    const p = addPlanet(x, y, -Math.sin(a) * v, Math.cos(a) * v);
-    p.born -= 30;
-    p.given = true; // ceux-là, le ciel les avait déjà : la résonance, c'est à toi de la trouver
-  });
+  function firstWorlds() {
+    return [0.5, 0.78, 1.15].map((k, i) => {
+      const r = r0() * k, a = i * 2.1 + 0.4, v = Math.sqrt(GM / r) * (0.95 + i * 0.04);
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, vx: -Math.sin(a) * v, vy: Math.cos(a) * v };
+    });
+  }
+  if (!planets.length) {
+    for (const o of firstWorlds()) {
+      const p = addPlanet(o.x, o.y, o.vx, o.vy);
+      p.born -= 30;
+      p.given = true; // ceux-là, le ciel les avait déjà : la résonance, c'est à toi de la trouver
+    }
+    neuf = 'ciel';
+  }
   function save() {
     if (dance) return;
+    if (rebirth) { api.memory?.set('spheres', null); return; }
     const k = r0(), rd = v => Math.round(v * 10000) / 10000;
     const kept = planets.filter(p => orbitInfo(p)).map(p => ({ u: rd((p.x - cx) / k), v: rd((p.y - cy) / k), a: rd(p.vx / k), b: rd(p.vy / k), r: rd(p.r), c: p.c.map(Math.round), ring: p.ring, given: !!p.given }));
     api.memory?.set('spheres', kept.length ? { planets: kept } : null);
   }
 
-  return { resize, update, draw, tap, down, move, up, save, words: { huit: () => { if (!dance) startDance(); } }, destroy() {} };
+  return { resize, update, draw, tap, down, move, up, save, reset, words: { huit: () => { if (!dance) startDance(); } }, destroy() {} };
 }

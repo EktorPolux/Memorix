@@ -65,6 +65,7 @@ export const REALMS = [
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const resetBtn = $('btn-reset'), undoEl = $('undo');
 const engine = createEngine($('world'));
 secrets.setRealms(REALMS);
 
@@ -152,6 +153,72 @@ function irisOut(from, color) {
 }
 function irisIn(color) { iris = { phase: 'in', t: 0, dur: 0.95, x: engine.W / 2, y: engine.H / 2, c: hexToRgb(color) }; }
 
+// ——— Recommencer : là où des gestes s'accumulent, un tableau sait redevenir neuf. Il expose reset(), qui rend
+// { title, more, fade, undo } : ce qui vient de se passer, ce que ferait un second toucher, le fondu qu'il souhaite,
+// et de quoi tout remettre comme avant. Rien n'est demandé d'avance : on peut simplement revenir en arrière un moment.
+// Les secrets trouvés, eux, ne s'oublient jamais.
+const UNDO_MS = 12000;
+let undo = null, undoTimer = 0, undoAt = 0, fondu = null;
+// l'image d'avant s'efface doucement sur celle qui vient
+function crossfade(dur) {
+  const c = document.createElement('canvas');
+  c.width = engine.canvas.width; c.height = engine.canvas.height;
+  c.getContext('2d', { alpha: false }).drawImage(engine.canvas, 0, 0);
+  fondu = { c, t: 0, dur };
+}
+engine.listeners.frame.push(dt => {
+  if (!fondu) return;
+  fondu.t += dt;
+  const k = 1 - fondu.t / fondu.dur;
+  if (k <= 0 || iris) { fondu = null; return; }
+  const ctx = engine.ctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = k * k * (3 - 2 * k);
+  ctx.drawImage(fondu.c, 0, 0, engine.canvas.width, engine.canvas.height);
+  ctx.globalAlpha = 1;
+});
+function hideUndo() { clearTimeout(undoTimer); undo = null; undoEl.classList.remove('show'); }
+function armUndo() {
+  clearTimeout(undoTimer);
+  // la bulle attend tant qu'on la tient (souris dessus, ou clavier)
+  undoTimer = setTimeout(() => { if (undoEl.matches(':hover,:focus-within')) armUndo(); else hideUndo(); }, UNDO_MS);
+}
+resetBtn.addEventListener('click', () => {
+  if (busy || iris || performance.now() - undoAt < 1400) return; // un double toucher ne saute pas une étape
+  engine.touchInput();
+  let r = null;
+  try { r = current?.instance?.reset?.(); } catch (err) { console.error(err); }
+  if (!r) return;
+  undoAt = performance.now();
+  if (r.fade) crossfade(r.fade);
+  resetBtn.classList.remove('fait'); void resetBtn.offsetWidth; resetBtn.classList.add('fait');
+  // plusieurs touchers de suite : « Annuler » ramène toujours à la création de départ
+  undo = undo || r.undo;
+  undoEl.classList.add('show');
+  // le texte une image plus tard : un lecteur d'écran n'annonce que ce qui change dans une zone déjà visible
+  requestAnimationFrame(() => {
+    undoEl.querySelector('.t').textContent = r.title;
+    undoEl.querySelector('.d').textContent = r.more || '';
+  });
+  armUndo();
+  scheduleSnapshot(current.id);
+});
+undoEl.querySelector('button').addEventListener('click', () => {
+  const back = undo;
+  hideUndo();
+  if (!back || busy) return;
+  engine.touchInput();
+  crossfade(0.7);
+  try { back(); } catch (err) { console.error(err); }
+  audio.note(4, { type: 'soft', vel: 0.07, dur: 2.4, send: 0.6 });
+  resetBtn.focus({ preventScroll: true });
+  scheduleSnapshot(current.id);
+});
+// l'écran a changé de taille : on ne garde pas de quoi remettre une image d'un autre format
+let undoSize = engine.W + 'x' + engine.H;
+engine.listeners.resize.push((W, H) => { const k = W + 'x' + H; if (k !== undoSize) { undoSize = k; fondu = null; hideUndo(); } });
+
 // ——— Le Voyage : on se laisse porter d'un tableau à l'autre
 const TOUR_STAY = 42;
 const tour = { on: false, t: 0, seen: new Set(), nav: false };
@@ -189,6 +256,7 @@ async function go(id, opts = {}) {
   tour.nav = false;
   busy = true;
   hideMurmure();
+  hideUndo();
   document.body.dataset.realm = id;
   const from = pendingFrom;
   pendingFrom = null;
@@ -238,6 +306,7 @@ function updateChrome() {
     back.setAttribute('aria-label', "Retour à l'Arbre-Monde");
     label.textContent = "L'Arbre";
   }
+  resetBtn.hidden = !current?.instance?.reset;
   setRealmLabel(current ? current.meta.title + (current.extra ? ' · ' + current.extra : '') : '');
 }
 

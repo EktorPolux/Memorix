@@ -47,6 +47,12 @@ body.inverse #vignette{filter:invert(1);}
 #back{position:absolute;top:calc(16px + var(--sat));left:calc(16px + var(--sal));}
 #back:hover{transform:translateX(-2px);}
 #tools{position:absolute;top:calc(16px + var(--sat));right:calc(16px + var(--sar));display:flex;gap:8px;}
+.glass-btn[hidden]{display:none;}
+/* Recommencer : à part des autres outils (il ne parle que du tableau où l'on est) */
+#btn-reset{margin-right:8px;animation:paraitre .9s ease;}
+#btn-reset.fait svg{animation:rembobine .9s cubic-bezier(.3,0,.15,1);}
+@keyframes paraitre{from{opacity:0;}}
+@keyframes rembobine{to{transform:rotate(-360deg);}}
 #btn-voyage[aria-pressed=true]{border-color:var(--accent);background:var(--glass-strong);}
 #btn-voyage[aria-pressed=true] svg{animation:spin 6s linear infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
@@ -103,6 +109,27 @@ body.pre #back,body.pre #tools,body.pre #realm-label{opacity:0;pointer-events:no
 }
 #murmure.show{opacity:1;}
 #murmure .who{display:block;margin-top:12px;font:400 9px/1 var(--mono);font-style:normal;letter-spacing:4px;text-transform:uppercase;color:var(--accent);opacity:.75;}
+
+/* Après « recommencer » : ce qui vient de se passer, et de quoi revenir en arrière */
+#undo{
+  position:absolute;top:calc(68px + var(--sat));right:calc(16px + var(--sar));max-width:min(440px,calc(100vw - 32px));
+  display:flex;align-items:center;gap:18px;padding:12px 12px 12px 20px;border-radius:18px;
+  background:var(--glass-strong);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .5s,transform .5s,visibility 0s .5s;
+}
+#undo.show{opacity:1;visibility:visible;transform:none;transition:opacity .5s,transform .5s cubic-bezier(.2,.8,.2,1);}
+#undo span{display:block;font-family:var(--serif);}
+#undo .t{font-size:21px;font-style:italic;line-height:1.2;color:#fff;}
+#undo .d{font-size:16px;line-height:1.3;color:var(--muted);margin-top:2px;}
+#undo .d:empty{display:none;}
+#undo button{
+  flex:none;height:44px;padding:0 18px;border-radius:999px;cursor:pointer;
+  color:var(--fg);background:rgba(255,255,255,.07);border:1px solid var(--line);
+  font:400 12px/1 var(--mono);letter-spacing:1px;transition:background .25s,border-color .25s;
+}
+#undo button:hover,#undo button:focus-visible{background:rgba(255,255,255,.13);border-color:var(--accent);}
+#undo button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
 
 /* Notifications (secrets trouvés) */
 #toasts{
@@ -225,8 +252,10 @@ button.thumb:hover img{transform:scale(1.05);}
 
 .noscript{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:italic 24px var(--serif);color:var(--fg);}
 
+@media (max-width:900px){#undo.show ~ #toasts{top:calc(154px + var(--sat));}}
 @media (max-width:560px){
   #back-label{display:none;}
+  #btn-reset{margin-right:0;}
   #back{width:40px;padding:0;}
   #tc-hint{letter-spacing:1.6px;}
 }
@@ -234,4 +263,5 @@ button.thumb:hover img{transform:scale(1.05);}
   #seuil .call{animation:none;opacity:.9;}
   .toast{animation:none;}
   #title-card,#seuil,#veil{transition-duration:.2s;}
+  #btn-reset,#btn-reset.fait svg{animation:none;}
 }

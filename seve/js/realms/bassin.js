@@ -34,11 +34,15 @@ export function create(api) {
   const ripples = [];
   const sprites = COLORS.map(c => glow(c, 16, 0.3));
 
-  for (let i = 0; i < N; i++) {
-    const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 0.95;
-    X[i] = Math.cos(a) * r; Y[i] = Math.sin(a) * r;
-    Sp[i] = Orig[i] = (Math.random() * NS) | 0;
+  let sample = 1;
+  function pourSample() {
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 0.95;
+      X[i] = Math.cos(a) * r; Y[i] = Math.sin(a) * r; VX[i] = VY[i] = 0;
+      Sp[i] = Orig[i] = (Math.random() * NS) | 0;
+    }
   }
+  pourSample();
   // matrice : la ligne i dit ce que l'espèce i ressent pour chaque autre
   function randomMatrix(m) {
     for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) m[i * 7 + j] = i === 6 || j === 6 ? 0.35 : Math.random() * 2 - 1;
@@ -265,7 +269,7 @@ export function create(api) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = 'rgba(180,240,255,0.5)';
-    ctx.fillText('ÉCHANTILLON N° 1', cx, cy - R - 12);
+    ctx.fillText(`ÉCHANTILLON N° ${sample}`, cx, cy - R - 12);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const bx = cx + R * 0.42, by = cy + R * 0.78;
@@ -349,5 +353,21 @@ export function create(api) {
   // l'ère I commence avec un peu d'avance : les premières formes sont déjà là
   for (let k = 0; k < 80; k++) step(1 / 40);
 
-  return { resize, update, draw, tap, longpress, up, words: { luca }, destroy() {} };
+  // ——— Recommencer : une autre goutte sous le microscope, d'autres lois d'attirance tirées au sort, d'autres êtres
+  function reset() {
+    const live = [X, Y, VX, VY, Sp, Orig, Back, K, Kfrom, Kto], kept = live.map(a => a.slice()), was = { sample, era, eraT, trans, eraName, lucaT, rainbow };
+    sample++;
+    era = 0; lucaT = -1; rainbow = false; well = null; dropLog = [];
+    pourSample();
+    randomMatrix(K);
+    Kto.set(K);
+    newEra();
+    trans = 1; Kto.set(K); // la première ère a les lois de l'échantillon, sans transition
+    return {
+      title: 'Un nouvel échantillon', more: "D'autres lois, d'autres êtres.", fade: 0.9,
+      undo() { live.forEach((a, i) => a.set(kept[i])); ({ sample, era, eraT, trans, eraName, lucaT, rainbow } = was); well = null; api.label(`Ère ${ROMAN[(era - 1) % ROMAN.length]} ${eraName}`); },
+    };
+  }
+
+  return { resize, update, draw, tap, longpress, up, reset, words: { luca }, destroy() {} };
 }

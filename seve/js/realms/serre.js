@@ -206,8 +206,18 @@ export function create(api) {
   }
 
   function resize(w, h) {
+    const sx = w / W, g0 = groundY;
     W = w; H = h;
     groundY = H - Math.max(26, H * 0.055);
+    // l'écran tourne : les plantes gardent les pieds sur terre, et leur place le long du bac
+    const dy = groundY - g0;
+    if (g0 && (sx !== 1 || dy)) {
+      const put = o => { o.x *= sx; o.y += dy; };
+      for (const v of vines) { v.pts.forEach(put); put(v.tip); }
+      for (const o of [...flowers, ...fruits, ...falling]) put(o);
+      for (const o of [...seeds, ...croziers]) o.x *= sx;
+      if (sunflower) put(sunflower);
+    }
     buildFrame();
     if (!motes.length) for (let i = 0; i < Math.round(70 * q); i++) motes.push({ x: Math.random() * W, y: Math.random() * H, vx: 0, vy: 0, ph: Math.random() * TAU });
   }
@@ -912,6 +922,7 @@ export function create(api) {
         return;
       }
     }
+    neufAt = -99;
     seedAt(p.x, Math.min(p.y, groundY));
     audio.note(Math.floor((1 - p.y / H) * 8), { type: 'pluck', vel: 0.2, dur: 1.3, pan: (p.x / W) * 2 - 1 });
   }
@@ -925,7 +936,10 @@ export function create(api) {
   const lineage = saved && Array.isArray(saved.g) ? saved.g.filter(okGenome) : [];
   if (saved && Number.isFinite(saved.clock)) clock = saved.clock;
   if (saved && Array.isArray(saved.seeds)) for (const sd of saved.seeds.slice(-14)) if (okGenome(sd.g) && Number.isFinite(sd.x)) seeds.push({ x: clamp(sd.x * W, 20, W - 20), g: sd.g, ph: Math.random() * TAU });
-  for (let i = 0; i < 5; i++) spawnVine(W * (0.1 + 0.8 * (i + Math.random() * 0.6) / 5), groundY, -Math.PI / 2 + (Math.random() - 0.5) * 0.5, lineage.length ? { genome: lineage[i % lineage.length] } : {});
+  function sow(lineage = []) {
+    for (let i = 0; i < 5; i++) spawnVine(W * (0.1 + 0.8 * (i + Math.random() * 0.6) / 5), groundY, -Math.PI / 2 + (Math.random() - 0.5) * 0.5, lineage.length ? { genome: lineage[i % lineage.length] } : {});
+  }
+  sow(lineage);
   function save() {
     const seen = new Set(), g = [];
     for (const v of [...vines].sort((a, b) => b.genome.gen - a.genome.gen)) {
@@ -939,8 +953,33 @@ export function create(api) {
   // un peu d'avance, pour que la serre ne soit pas nue à l'arrivée
   for (let k = 0; k < 90; k++) { growVines(1 / 15, seasonAt(clock)); clock += 1 / 15; }
 
+  // ——— Recommencer : les feuilles tombent, la serre s'efface, et cinq pousses neuves sortent de terre, un premier
+  // printemps. Si elle vient tout juste de renaître : la terre nue, à toi de semer.
+  let neufAt = saved ? -99 : clock;
+  function reset() {
+    const lists = [vines, falling, flowers, croziers, snow, fruits, seeds], kept = lists.map(l => [...l]);
+    const was = { clock, lastSeason, sawWinter, renewT, maxGen, totalPts, lastPluck, lastBurst, sunflower, neufAt }, bare = clock - neufAt < 45;
+    const se = seasonAt(clock), t = engine.t, leaves = [];
+    for (const v of vines) if (v.fade > 0.5) for (const l of v.leaves) if (l.state === 'on') leaves.push([v, l]);
+    const last = [];
+    for (let i = 0, n = Math.min(260, leaves.length); i < n; i++) {
+      const [v, l] = leaves[Math.floor((i / n) * leaves.length)], p = leafPos(v, l, t);
+      last.push({ x: p.x, y: p.y, vx: (Math.random() - 0.5) * 50, vy: -14 + Math.random() * 26, rot: p.a, vr: (Math.random() - 0.5) * 3, size: l.size * 0.9, c: leafColor(l, se), ph: Math.random() * TAU });
+    }
+    for (const l of lists) l.length = 0;
+    falling.push(...last);
+    clock = 3; lastSeason = -1; sawWinter = false; renewT = 2; maxGen = 1; totalPts = 0; lastPluck = 0; lastBurst = -9; sunflower = null;
+    neufAt = bare ? -99 : clock;
+    if (!bare) sow();
+    audio.noise({ freq: 900, q: 0.4, dur: 2.2, vel: 0.06, type: 'bandpass', sweep: 0.5 });
+    return {
+      title: bare ? 'La terre nue' : 'Un premier printemps', more: bare ? 'Touche pour semer.' : 'Encore une fois : la terre nue.', fade: 1.4,
+      undo() { lists.forEach((l, i) => l.splice(0, l.length, ...kept[i])); ({ clock, lastSeason, sawWinter, renewT, maxGen, totalPts, lastPluck, lastBurst, sunflower, neufAt } = was); },
+    };
+  }
+
   return {
-    resize, update, draw, tap, longpress, save,
+    resize, update, draw, tap, longpress, save, reset,
     words: { phi: () => { if (!sunflower) makeSunflower(W / 2, H * 0.45); }, fibonacci: () => { if (!sunflower) makeSunflower(W / 2, H * 0.45); } },
     destroy() {},
   };

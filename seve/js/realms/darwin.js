@@ -183,6 +183,18 @@ export function create(api) {
   if (!resumed) newGeneration(ANCESTORS[ancestorIdx++ % ANCESTORS.length]);
   function save() { api.memory?.set('darwin', { gen: generation, parent: parentCell.g, herbier: herbier.map(c => c.g) }); }
 
+  // ——— Recommencer : retour à un ancêtre (un autre à chaque fois), et une lignée neuve. L'herbier, lui, est gardé.
+  function reset() {
+    const was = { generation, parentCell, cells, specimen };
+    generation = specimen = 1;
+    newGeneration(ANCESTORS[ancestorIdx++ % ANCESTORS.length]);
+    playRule(parentCell.g.rule);
+    return {
+      title: "Retour à l'ancêtre", more: 'Une lignée neuve. Ton herbier est gardé.', fade: 0.8,
+      undo() { ({ generation, parentCell, cells, specimen } = was); layout(); api.label(`génération ${generation} · ${parentCell.name}`); },
+    };
+  }
+
   // ——— Une planche : la plante, ses feuilles, ses fleurs
   function fit(c, box) {
     const p = c.plant;
@@ -433,5 +445,5 @@ export function create(api) {
     if (herbier.length >= 3) secrets.find('herbier');
   }
 
-  return { resize, update, draw, tap, longpress, save, destroy() {} };
+  return { resize, update, draw, tap, longpress, save, reset, destroy() {} };
 }

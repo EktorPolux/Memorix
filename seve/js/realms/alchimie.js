@@ -50,20 +50,22 @@ export function create(api) {
   document.getElementById('ui').append(bar);
 
   let F = 0; // rangée du sol : tout se passe au-dessus de la barre d'éléments
+  // « neuf » : l'atelier du premier jour, ou la table rase, tant qu'on n'y a rien versé ; solve : il recommence (plus bas)
+  let neuf = null, solve = null;
   function resize(w, h) {
     W = w; H = h;
     cs = clamp(Math.round(Math.sqrt((W * H) / (52000 * q))), 3, 7);
-    const nc = Math.ceil(W / cs), nr = Math.ceil(H / cs);
-    F = nr - Math.ceil((bar.offsetHeight + 52) / cs);
-    const old = cell ? { cell, cols, rows } : null;
-    cols = nc; rows = nr;
-    cell = new Uint8Array(cols * rows); shade = new Uint8Array(cols * rows); life = new Uint8Array(cols * rows); stamp = new Uint8Array(cols * rows);
-    for (let i = 0; i < shade.length; i++) shade[i] = (Math.random() * 255) | 0;
-    if (old) {
-      for (let y = 0; y < Math.min(rows, old.rows); y++) for (let x = 0; x < Math.min(cols, old.cols); x++) cell[y * cols + x] = old.cell[y * old.cols + x];
-    } else buildScene();
-    off = makeCanvas(cols, rows); octx = off.getContext('2d');
-    img = octx.createImageData(cols, rows); img32 = new Uint32Array(img.data.buffer); wd = new Uint8Array(cols);
+    const nc = Math.ceil(W / cs), nr = Math.ceil(H / cs), nF = nr - Math.ceil((bar.offsetHeight + 52) / cs);
+    // la même grille (seule la finesse de l'image a changé) : la matière ne bouge pas
+    if (!cell || nc !== cols || nr !== rows || nF !== F) {
+      const old = cell ? { cell: solve ? solve.to : cell, cols, rows, F } : null;
+      cols = nc; rows = nr; F = nF; solve = null;
+      cell = new Uint8Array(cols * rows); shade = new Uint8Array(cols * rows); life = new Uint8Array(cols * rows); stamp = new Uint8Array(cols * rows);
+      for (let i = 0; i < shade.length; i++) shade[i] = (Math.random() * 255) | 0;
+      if (old) { stow(old); unstow(); } else { buildScene(); neuf = 'scene'; }
+      off = makeCanvas(cols, rows); octx = off.getContext('2d');
+      img = octx.createImageData(cols, rows); img32 = new Uint32Array(img.data.buffer); wd = new Uint8Array(cols);
+    }
     bg = makeLayer(engine);
     const g = bg.getContext('2d');
     const grd = g.createLinearGradient(0, 0, 0, H);
@@ -96,13 +98,28 @@ export function create(api) {
     g.beginPath(); g.arc(W / 2, H * 0.45, Math.min(W, H) * 0.34, 0, TAU); g.stroke();
   }
 
+  // L'écran n'est qu'une fenêtre sur l'établi. Ce qu'elle ne montre plus (un téléphone qu'on tourne) attend de côté et
+  // revient avec elle : tout se repère depuis le milieu du sol, et le socle reste entier.
+  const BW = 1024, BH = 512, BF = 440;
+  let bench = null;
+  function stow(o) {
+    if (!bench) bench = new Uint8Array(BW * BH);
+    const dx = (BW >> 1) - (o.cols >> 1), dy = BF - o.F;
+    for (let y = Math.max(0, -dy); y < Math.min(o.rows, BH - dy); y++) for (let x = Math.max(0, -dx); x < Math.min(o.cols, BW - dx); x++) bench[(y + dy) * BW + x + dx] = o.cell[y * o.cols + x];
+  }
+  function unstow() {
+    const dx = (BW >> 1) - (cols >> 1), dy = BF - F;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cell[y * cols + x] = y + dy >= 0 && y + dy < BH && x + dx >= 0 && x + dx < BW ? bench[(y + dy) * BW + x + dx] : VIDE;
+    cell.fill(PIERRE, Math.max(0, F - 3) * cols);
+  }
   // Un atelier déjà installé : des étagères de pierre, un tas de sable, un bassin, de la glace, une poche de lave, des graines
-  function buildScene() {
+  function buildScene(into = cell, bare = false) {
     const put = (x0, y0, x1, y1, id) => {
-      for (let y = Math.max(0, y0 | 0); y < Math.min(rows, y1 | 0); y++) for (let x = Math.max(0, x0 | 0); x < Math.min(cols, x1 | 0); x++) cell[y * cols + x] = id;
+      for (let y = Math.max(0, y0 | 0); y < Math.min(rows, y1 | 0); y++) for (let x = Math.max(0, x0 | 0); x < Math.min(cols, x1 | 0); x++) into[y * cols + x] = id;
     };
     const C = cols, R = F;
     put(0, R - 3, C, rows, PIERRE);
+    if (bare) return;
     put(C * 0.08, R * 0.55, C * 0.38, R * 0.55 + 2, PIERRE);
     put(C * 0.6, R * 0.45, C * 0.92, R * 0.45 + 2, PIERRE);
     put(C * 0.6, R * 0.45 - 8, C * 0.6 + 2, R * 0.45, PIERRE);
@@ -120,17 +137,45 @@ export function create(api) {
   {
     const saved = api.memory?.get('alchimie');
     if (saved && saved.runs && saved.cols > 0 && saved.rows > 0) {
-      const old = unrle(saved.runs, new Uint8Array(saved.cols * saved.rows)), dy = F - saved.F;
-      cell.fill(0);
-      for (let y = 0; y < saved.rows; y++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= rows) continue;
-        for (let x = 0; x < Math.min(cols, saved.cols); x++) cell[ny * cols + x] = old[y * saved.cols + x];
-      }
-      for (let y = Math.max(0, F - 3); y < rows; y++) for (let x = 0; x < cols; x++) if (!cell[y * cols + x]) cell[y * cols + x] = PIERRE;
+      stow({ cell: unrle(saved.runs, new Uint8Array(saved.cols * saved.rows)), cols: saved.cols, rows: saved.rows, F: saved.F });
+      unstow();
+      neuf = null;
     }
   }
-  function save() { api.memory?.set('alchimie', { cols, rows, F, runs: rle(cell) }); }
+  function save() {
+    const now = { cell: solve ? solve.to : cell, cols, rows, F };
+    if (bench) stow(now);
+    api.memory?.set('alchimie', bench ? { cols: BW, rows: BH, F: BF, runs: rle(bench) } : { cols, rows, F, runs: rle(now.cell) });
+  }
+
+  // ——— Recommencer : solve et coagula, la devise des alchimistes. Toute la matière se dissout en vapeur, puis l'atelier
+  // du premier jour se condense, grain après grain. S'il est déjà neuf : la table rase.
+  function reset() {
+    if (solve) return null;
+    const kept = [cell, life, shade].map(a => a.slice()), was = { neuf, bench }, bare = neuf === 'scene';
+    const to = new Uint8Array(cols * rows);
+    buildScene(to, bare);
+    solve = { t: 0, to };
+    bench = null;
+    neuf = bare ? 'rase' : 'scene';
+    audio.noise({ freq: 5200, q: 0.6, dur: 1.4, vel: 0.07, type: 'highpass', sweep: 0.4 });
+    [0, 4, 7].forEach((d, k) => audio.note(d, { type: 'glass', vel: 0.06, dur: 2.6, at: 0.75 + k * 0.16, send: 0.6 }));
+    return {
+      title: bare ? 'Table rase' : "L'atelier du premier jour",
+      more: bare ? '' : 'Encore une fois : table rase.',
+      undo() { solve = null; ({ neuf, bench } = was); cell.set(kept[0]); life.set(kept[1]); shade.set(kept[2]); },
+    };
+  }
+  function stepSolve(dt) {
+    // chaque grain a son heure (sa nuance au hasard sert d'horloge)
+    solve.t += dt;
+    const a = clamp(solve.t / 0.8, 0, 1) * 256, b = clamp((solve.t - 0.75) / 0.85, 0, 1) * 256;
+    for (let i = 0, end = (F - 3) * cols; i < end; i++) {
+      if (shade[i] < b) { cell[i] = solve.to[i]; life[i] = 0; }
+      else if (shade[i] < a && cell[i] !== VIDE && cell[i] !== VAPEUR) set(i, VAPEUR, 40 + (shade[i] >> 2));
+    }
+    if (b >= 256) solve = null;
+  }
 
   const at = (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? PIERRE : cell[y * cols + x]);
   const isLiquid = id => id === EAU || id === LAVE;
@@ -153,7 +198,7 @@ export function create(api) {
         const x = flip ? k : cols - 1 - k;
         const i = y * cols + x;
         const id = cell[i];
-        if (id === VIDE || id === PIERRE || stamp[i] === frameStamp) continue;
+        if (id === VIDE || id === PIERRE || stamp[i] === frameStamp || (solve && id !== VAPEUR)) continue;
         const below = y + 1 < rows ? i + cols : -1;
         const dir = Math.random() < 0.5 ? -1 : 1;
         switch (id) {
@@ -211,7 +256,7 @@ export function create(api) {
             break;
           }
           case VAPEUR: {
-            if (life[i] <= 1 || (y < rows * 0.1 && Math.random() < 0.02)) { set(i, Math.random() < 0.4 ? EAU : VIDE); break; } // la pluie
+            if (life[i] <= 1 || (y < rows * 0.1 && Math.random() < 0.02)) { set(i, !solve && Math.random() < 0.4 ? EAU : VIDE); break; } // la pluie
             life[i]--;
             const up = y > 0 ? i - cols : -1;
             if (up >= 0 && Math.random() < 0.7) {
@@ -287,6 +332,8 @@ export function create(api) {
   }
 
   function pour(px, py) {
+    if (solve) return;
+    neuf = null;
     const gx = (px / cs) | 0, gy = (py / cs) | 0;
     const r = tool === PIERRE || tool === VIDE ? 3 : tool === GRAINE ? 1 : 2.5;
     for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
@@ -310,9 +357,10 @@ export function create(api) {
 
   function update(dt, t) {
     if (input.down && input.pointers.size) for (const p of input.pointers.values()) pour(p.x, p.y);
+    if (solve) stepSolve(dt);
     stepWorld();
     if (q > 0.75) stepWorld();
-    if (engine.frame % 8 === 0) seekStone();
+    if (engine.frame % 8 === 0 && !solve) seekStone();
     for (let i = sparks.length - 1; i >= 0; i--) { const s = sparks[i]; s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.94; s.vy *= 0.94; if (s.age > 1.2) sparks.splice(i, 1); }
     // des braises s'échappent du feu et de la lave, montent en dansant et s'éteignent
     if (hot.length && embers.length < 46 && Math.random() < dt * Math.min(9, 1 + hot.length * 0.04)) {
@@ -396,7 +444,7 @@ export function create(api) {
   }
 
   return {
-    resize, update, draw, key, save,
+    resize, update, draw, key, save, reset,
     destroy() { bar.remove(); style.remove(); },
   };
 }

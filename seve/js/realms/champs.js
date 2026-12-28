@@ -19,7 +19,14 @@ export function create(api) {
   let drag = null, lastTap = {}, sparks = [], flowT = 0, lastCount = -1, bulbNote = 0;
   const glint = { x: 0, y: 0 };
 
+  // « neuf » : l'établi du premier jour, ou l'établi vide, tant qu'on n'y a pas touché ; tidy : il se range (plus bas)
+  let neuf = null, tidy = null;
   function resize(w, h) {
+    // l'écran tourne : les aimants et la bobine gardent leur place, en proportion
+    if (tidy) { tidy.t = 9; stepTidy(0); }
+    const sx = w / W, sy = h / H;
+    for (const m of magnets) { m.x *= sx; m.y *= sy; }
+    if (coil) { coil.x *= sx; coil.y *= sy; coil.first = true; }
     W = w; H = h;
     bg = makeLayer(engine);
     const g = bg.getContext('2d');
@@ -39,10 +46,12 @@ export function create(api) {
       FY[i] = Math.floor(i / cols) * gap + gap / 2 + (Math.random() - 0.5) * gap * 0.6;
       FA[i] = FT[i] = Math.random() * Math.PI;
     }
-    if (!coil) coil = { x: W * (H > W ? 0.72 : 0.82), y: H * (H > W ? 0.8 : 0.7), flux: 0, emf: 0, glow: 0, first: true };
+    if (!coil) coil = { ...coilHome(), flux: 0, emf: 0, glow: 0, first: true };
     else { coil.x = Math.min(coil.x, W - 60); coil.y = Math.min(coil.y, H - 80); }
     dirty = true;
   }
+  function coilHome() { return { x: W * (H > W ? 0.72 : 0.82), y: H * (H > W ? 0.8 : 0.7) }; }
+  const magnetsHome = () => [{ x: W * 0.34, y: H * 0.46, a: 0 }, { x: W * 0.6, y: H * (H > W ? 0.6 : 0.5), a: Math.PI / 5 }];
   resize(W, H);
   const L0 = () => clamp(Math.min(W, H) * 0.18, 70, 150);
   const addMagnet = (x, y, a, len = L0()) => magnets.push({ x, y, a, ta: a, len, lift: 0, pulse: 0 });
@@ -52,13 +61,40 @@ export function create(api) {
     for (const o of saved.m.slice(0, 12)) if ([o.x, o.y, o.a, o.l].every(Number.isFinite)) addMagnet(o.x * W, o.y * H, o.a, o.l * L0());
     if (saved.coil && Number.isFinite(saved.coil.x)) { coil.x = clamp(saved.coil.x * W, 60, W - 60); coil.y = clamp(saved.coil.y * H, 80, H - 80); }
   }
-  if (!magnets.length) {
-    addMagnet(W * 0.34, H * 0.46, 0);
-    addMagnet(W * 0.6, H * (H > W ? 0.6 : 0.5), Math.PI / 5);
-  }
+  if (!magnets.length) { for (const o of magnetsHome()) addMagnet(o.x, o.y, o.a); neuf = 'etabli'; }
   function save() {
     const rd = v => Math.round(v * 10000) / 10000;
+    if (tidy) { api.memory?.set('champs', null); return; }
     api.memory?.set('champs', { m: magnets.map(m => ({ x: rd(m.x / W), y: rd(m.y / H), a: rd(m.ta), l: rd(m.len / L0()) })), coil: { x: rd(coil.x / W), y: rd(coil.y / H) } });
+  }
+
+  // ——— Recommencer : l'établi se range. Les deux premiers aimants reviennent à leur place, les autres s'éteignent, et les
+  // lignes de force se recomposent en chemin. S'il est déjà rangé : un établi vide.
+  function reset() {
+    if (tidy) return null;
+    const kept = magnets.map(m => ({ ...m })), was = { x: coil.x, y: coil.y, neuf }, bare = neuf === 'etabli' && magnets.length > 0;
+    const home = bare ? [] : magnetsHome(), c = coilHome();
+    while (magnets.length < home.length) { const o = home[magnets.length]; addMagnet(o.x, o.y, o.a, 1); }
+    clearTimeout(lastTap.timer);
+    drag = null; lastTap = {};
+    // les plus anciens aimants sont les premiers de la liste
+    tidy = { t: 0, x: coil.x, y: coil.y, c, list: magnets.map((m, i) => { const o = home[i]; if (o) m.ta = o.a; return { m, x: m.x, y: m.y, l: m.len, X: o ? o.x : m.x, Y: o ? o.y : m.y, L: o ? L0() : 0 }; }) };
+    neuf = bare ? 'vide' : 'etabli';
+    [4, 2, 0].forEach((d, k) => audio.note(d, { type: 'soft', vel: 0.07, dur: 2.4, at: k * 0.18, send: 0.5 }));
+    return {
+      title: bare ? 'Un établi vide' : "L'établi est rangé",
+      more: bare ? 'Touche-le pour poser un aimant.' : 'Encore une fois : sans aimant.',
+      undo() { tidy = null; drag = null; magnets = kept; coil.x = was.x; coil.y = was.y; neuf = was.neuf; coil.first = true; dirty = true; },
+    };
+  }
+  function stepTidy(dt) {
+    tidy.t += dt;
+    const u = Math.min(1, tidy.t / 1.1), k = u * u * (3 - 2 * u);
+    for (const o of tidy.list) { o.m.x = o.x + (o.X - o.x) * k; o.m.y = o.y + (o.Y - o.y) * k; o.m.len = Math.max(0.01, o.l + (o.L - o.l) * k); }
+    coil.x = tidy.x + (tidy.c.x - tidy.x) * k; coil.y = tidy.y + (tidy.c.y - tidy.y) * k;
+    coil.first = true; // ce n'est pas ta main qui bouge : pas de courant
+    dirty = true;
+    if (u >= 1) { magnets = magnets.filter(m => m.len > 1); tidy = null; }
   }
 
   // Chaque aimant : un pôle nord (+) et un pôle sud (−). Champ en 1/r², comme deux charges magnétiques.
@@ -84,7 +120,7 @@ export function create(api) {
     lines = [];
     const seeds = q < 0.8 ? 12 : 16;
     for (let i = 0; i < P.length; i += 3) {
-      if (P[i + 2] < 0) continue;
+      if (P[i + 2] < (tidy ? 1200 : 0)) continue; // un aimant qui s'éteint n'a plus de lignes
       for (let k = 0; k < seeds; k++) {
         const a = (k / seeds) * TAU;
         let x = P[i] + Math.cos(a) * 9, y = P[i + 1] + Math.sin(a) * 9;
@@ -111,6 +147,7 @@ export function create(api) {
 
   function update(dt, t) {
     flowT += dt;
+    if (tidy) stepTidy(dt);
     for (const m of magnets) {
       const d = angleDiff(m.ta, m.a);
       if (Math.abs(d) > 0.002) { m.a += d * Math.min(1, dt * 9); dirty = true; }
@@ -121,7 +158,7 @@ export function create(api) {
     if (dirty) {
       for (let i = 0; i < nf; i++) {
         const [bx, by] = field(FX[i], FY[i], P);
-        FT[i] = Math.atan2(by, bx);
+        if (P.length) FT[i] = Math.atan2(by, bx); // sans aimant, elle reste comme elle était
         FM[i] = clamp((Math.log10(Math.hypot(bx, by) + 1e-9) + 1.2) / 2.6, 0.04, 1);
       }
       traceLines(P);
@@ -136,7 +173,7 @@ export function create(api) {
     // la boussole au bout des doigts : une aiguille amortie
     if (input.inside || input.down) {
       const [bx, by] = field(input.x, input.y, P);
-      const target = Math.atan2(by, bx);
+      const target = P.length ? Math.atan2(by, bx) : -Math.PI / 2; // sans aimant, elle montre le nord
       compass.v += (Math.sin(angleDiff(target, compass.a)) * 40 - compass.v * 4.5) * dt;
       compass.a += compass.v * dt;
     }
@@ -151,7 +188,7 @@ export function create(api) {
     if (coil.glow > 0.9) secrets.find('faraday');
     if (coil.glow > 0.5 && t - bulbNote > 0.6) { bulbNote = t; audio.note(7 + Math.round(coil.glow * 3), { type: 'glass', vel: 0.07, dur: 1.2 }); }
     // deux pôles semblables trop proches : ils se repoussent
-    if (engine.frame % 10 === 0) {
+    if (engine.frame % 10 === 0 && !tidy) {
       for (let i = 0; i < P.length; i += 3) for (let j = i + 3; j < P.length; j += 3) {
         if (Math.sign(P[i + 2]) !== Math.sign(P[j + 2]) || Math.floor(i / 6) === Math.floor(j / 6)) continue;
         if ((P[i] - P[j]) ** 2 + (P[i + 1] - P[j + 1]) ** 2 < 46 * 46) {
@@ -328,7 +365,9 @@ export function create(api) {
   }
   const onCoil = (x, y) => Math.abs(x - coil.x) < 60 && y > coil.y - 90 && y < coil.y + 34;
   function down(p) {
+    if (tidy) return;
     const m = magnetAt(p.x, p.y);
+    if (m || onCoil(p.x, p.y)) neuf = null;
     if (m) { drag = { m, ox: p.x - m.x, oy: p.y - m.y }; magnets.splice(magnets.indexOf(m), 1); magnets.push(m); return; }
     if (onCoil(p.x, p.y)) drag = { coil: true, ox: p.x - coil.x, oy: p.y - coil.y };
   }
@@ -340,6 +379,8 @@ export function create(api) {
   }
   function up() { drag = null; }
   function tap(p) {
+    if (tidy) return;
+    neuf = null;
     const t = engine.t;
     const m = magnetAt(p.x, p.y);
     if (m) {
@@ -361,7 +402,7 @@ export function create(api) {
   }
   function longpress(p) {
     const m = magnetAt(p.x, p.y);
-    if (!m) return;
+    if (!m || tidy) return;
     drag = null;
     m.ta += Math.PI; // retourner l'aimant : le nord devient sud
     m.pulse = 1;
@@ -379,5 +420,5 @@ export function create(api) {
     secrets.find('monopole');
   }
 
-  return { resize, update, draw, down, move, up, tap, longpress, save, destroy() { clearTimeout(lastTap.timer); } };
+  return { resize, update, draw, down, move, up, tap, longpress, save, reset, destroy() { clearTimeout(lastTap.timer); } };
 }

@@ -37,7 +37,12 @@ export function create(api) {
   for (let i = 0; i < 1024; i++) { COS[i] = Math.cos((i / 1024) * TAU); SIN[i] = Math.sin((i / 1024) * TAU); }
   const ci = a => ((((a / TAU) * 1024) | 0) & 1023);
 
+  // « neuf » : la boîte du premier jour, ou la gélose nue, tant qu'on n'y a rien posé
+  let neuf = null;
   function resize(w, h) {
+    if (T && w === W && h === H) return; // seule la finesse de l'image a changé : le blob, lui, ne bouge pas
+    // l'avoine posée suit la boîte quand l'écran tourne
+    const oats = T && mode === 'libre' ? foods.map(f => ({ ...f, gx: f.gx / cols, gy: f.gy / rows })) : null;
     W = w; H = h;
     grains = []; bayPoly = null;
     if (mode !== 'libre') { mode = 'libre'; api.label(''); }
@@ -68,7 +73,7 @@ export function create(api) {
     }
     g.putImageData(im, 0, 0);
     foods.length = 0;
-    seedFoods();
+    if (oats) for (const f of oats) foods.push({ ...f, gx: f.gx * cols, gy: f.gy * rows }); else { seedFoods(); neuf = 'boite'; }
   }
 
   function scatter() {
@@ -176,6 +181,26 @@ export function create(api) {
     audio.note(4, { type: 'bell', vel: 0.12, dur: 2.5 });
   }
 
+  // ——— Recommencer : la boîte du premier jour ; si elle est déjà neuve, la gélose nue, à toi d'y poser l'avoine
+  function reset() {
+    const bare = neuf === 'boite' && mode === 'libre';
+    const live = [X, Y, A, T, salt, maze], kept = live.map(a => a.slice()), was = { mode, modeT, grains, bayPoly, neuf, foods: [...foods] };
+    startFree();
+    if (bare) foods.length = 0;
+    neuf = bare ? 'nue' : 'boite';
+    return {
+      title: bare ? 'Une gélose nue' : 'Une boîte neuve',
+      more: bare ? 'À toi de poser l\'avoine.' : 'Encore une fois : sans avoine.',
+      fade: 0.9,
+      undo() {
+        [X, Y, A, T, salt, maze].forEach((a, i) => a.set(kept[i]));
+        ({ mode, modeT, grains, bayPoly, neuf } = was);
+        foods.splice(0, foods.length, ...was.foods);
+        api.label(mode === 'tokyo' ? 'Tokyo, 2010' : mode === 'labyrinthe' ? 'le labyrinthe' : '');
+      },
+    };
+  }
+
   // ——— Le labyrinthe de Nakagaki (2000)
   function startMaze() {
     mode = 'labyrinthe'; modeT = 0;
@@ -222,7 +247,7 @@ export function create(api) {
   {
     const saved = api.memory?.get('blob');
     if (saved && Array.isArray(saved.f)) {
-      foods.length = 0;
+      foods.length = 0; neuf = null;
       for (const o of saved.f.slice(0, 40)) if (Number.isFinite(o.x) && Number.isFinite(o.y)) foods.push({ gx: o.x * cols, gy: o.y * rows, r: o.r || 2.6, rot: Math.random() * TAU });
     }
   }
@@ -384,6 +409,7 @@ export function create(api) {
     if (p.x > mx - 12 && p.x < mx + 40 && p.y > my - 14 && p.y < my + 32) { if (mode === 'tokyo') startFree(); else startTokyo(); return; }
     const [gx, gy] = toGrid(p.x, p.y);
     if (gx < 2 || gy < 2 || gx > cols - 2 || gy > rows - 2) return;
+    neuf = null;
     const near = foods.findIndex(fd => Math.hypot(fd.gx - gx, fd.gy - gy) < 14 / cs + 3);
     if (near >= 0) { foods.splice(near, 1); audio.note(-2, { type: 'pluck', vel: 0.15, dur: 1 }); return; }
     if (foods.length < 40) foods.push({ gx, gy, r: 2.6, rot: Math.random() * TAU });
@@ -421,5 +447,5 @@ export function create(api) {
   function up() { stroke = null; light = null; }
   function longpress(p) { light = { x: p.x, y: p.y }; audio.note(9, { type: 'soft', vel: 0.08, dur: 2 }); }
 
-  return { resize, update, draw, tap, down, move, up, longpress, save, words: { tokyo: startTokyo }, destroy() {} };
+  return { resize, update, draw, tap, down, move, up, longpress, save, reset, words: { tokyo: startTokyo }, destroy() {} };
 }
