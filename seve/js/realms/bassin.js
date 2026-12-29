@@ -1,5 +1,5 @@
 // Sève — Le Bassin Primordial : six chimies, une matrice d'attirances, et des êtres qui émergent sous le microscope.
-import { TAU, clamp, lerp, glow, drawGlow, rgba, makeCanvas } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, rgba, makeCanvas, labelFont } from '../engine.js';
 import { tardigrade } from '../etres.js';
 
 export const mood = {
@@ -264,23 +264,22 @@ export function create(api) {
     ctx.beginPath(); ctx.arc(cx, cy, R - 6, Math.PI * 1.08, Math.PI * 1.38); ctx.stroke();
 
     // inscriptions
-    ctx.font = '400 9.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+    labelFont(ctx, 12.5, 1.4);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(180,240,255,0.5)';
+    ctx.fillStyle = 'rgba(196,244,255,0.84)';
     ctx.fillText(`ÉCHANTILLON N° ${sample}`, cx, cy - R - 12);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const bx = cx + R * 0.42, by = cy + R * 0.78;
-    ctx.fillStyle = 'rgba(180,240,255,0.45)';
+    ctx.fillStyle = 'rgba(196,244,255,0.8)';
     ctx.fillRect(bx, by, R * 0.18, 1.5);
     ctx.fillText('50 µm', bx + R * 0.18 + 8, by);
     // ère courante, et la matrice des attirances en miniature
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(180,240,255,0.35)';
+    ctx.fillStyle = 'rgba(196,244,255,0.78)';
     const ex = W - 18, ey = H - 18;
-    ctx.fillText(`ÈRE ${ROMAN[Math.max(0, era - 1) % ROMAN.length]}`, ex, ey - 76);
+    ctx.fillText(`ÈRE ${ROMAN[Math.max(0, era - 1) % ROMAN.length]}`, ex + 1, ey - 81);
     const cell = 9;
     for (let i = 0; i < NS; i++) for (let j = 0; j < NS; j++) {
       const v = K[i * 7 + j];

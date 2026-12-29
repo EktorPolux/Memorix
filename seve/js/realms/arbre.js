@@ -1,5 +1,5 @@
 // Sève — L'Arbre-Monde : le carrefour. Un arbre qui pousse vers la lumière, un ciel qui tourne, des fruits qui sont des portes.
-import { TAU, clamp, lerp, smoothstep, rng, glow, drawGlow, hexToRgb, rgba, mixRgb, segDist, easeOutBack, makeCanvas, makeNoise, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, rng, glow, drawGlow, hexToRgb, rgba, mixRgb, segDist, easeOutBack, makeCanvas, makeNoise, makeLayer, blit, labelFont, proseFont, fr } from '../engine.js';
 import { murmuration } from '../etres.js';
 
 export const mood = {
@@ -1189,11 +1189,10 @@ export function create(api, meta, opts = {}) {
     ctx.stroke();
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    ctx.font = '400 9px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+    labelFont(ctx, 12.5, 1.4);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = `rgba(220,200,255,${0.55 * k})`;
+    ctx.fillStyle = `rgba(226,210,255,${0.82 * k})`;
     ctx.fillText('↓ RACINES', x, y + 18);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   }
@@ -1688,69 +1687,93 @@ export function create(api, meta, opts = {}) {
     const key = name + '|' + small + '|' + dpr;
     let c = labelCache.get(key);
     if (c) return c;
-    const font = '400 9.5px "DM Mono", ui-monospace, monospace', ls = small ? '1.5px' : '3px';
     const m = labelMeasure || (labelMeasure = makeCanvas(1, 1).getContext('2d'));
-    m.font = font;
-    if ('letterSpacing' in m) m.letterSpacing = ls;
+    labelFont(m, small ? 12.5 : 13, small ? 0.4 : 1.2);
     const tw = m.measureText(name).width;
-    c = makeCanvas(Math.ceil((tw + 4) * dpr), Math.ceil(16 * dpr));
+    c = makeCanvas(Math.ceil((tw + 6) * dpr), Math.ceil(21 * dpr));
     c.cw = c.width / dpr; c.ch = c.height / dpr;
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.font = font;
-    if ('letterSpacing' in g) g.letterSpacing = ls;
+    labelFont(g, small ? 12.5 : 13, small ? 0.4 : 1.2);
     g.textAlign = 'left';
     g.textBaseline = 'middle';
     // un liseré de nuit autour des lettres : invisible sur le ciel, il garde le nom lisible quand la lune ou une lueur
     // passe derrière
     g.lineJoin = 'round';
-    g.lineWidth = 2.4;
-    g.strokeStyle = 'rgba(12,8,26,0.72)';
-    g.strokeText(name, 2, 8);
-    g.fillStyle = 'rgb(239,233,255)';
-    g.fillText(name, 2, 8);
+    g.lineWidth = 3.4;
+    g.strokeStyle = 'rgba(12,8,26,0.76)';
+    g.strokeText(name, 3, 10.5);
+    g.fillStyle = 'rgb(244,240,255)';
+    g.fillText(name, 3, 10.5);
     labelCache.set(key, c);
     return c;
   }
+  // Où écrire chaque nom : sous son fruit, au-dessus ou à côté, là où il ne marche ni sur un autre nom ni sur un autre fruit.
+  // Décidé une fois par écran (les fruits se balancent à peine) : chacun choisit à son tour, quatre fois autour de l'arbre.
+  let spotsKey = '';
+  function placeLabels(small) {
+    const key = `${W}x${H}|${document.fonts ? document.fonts.status : ''}`;
+    if (key === spotsKey) return;
+    spotsKey = key;
+    const r = fruitR(), m = labelMeasure || (labelMeasure = makeCanvas(1, 1).getContext('2d'));
+    labelFont(m, small ? 12.5 : 13, small ? 0.4 : 1.2);
+    for (const f of fruits) { f.lw = m.measureText(f.realm.short.toUpperCase()).width + 6; f.spot = null; }
+    const shared = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    for (let pass = 0; pass < 4; pass++) for (const f of fruits) {
+      const up = Math.abs(f.u) < 0.75, v = r * 1.55 + 12, side = r * 1.5 + 4 + f.lw / 2;
+      let bc = 1e9;
+      for (const [dx, dy, bias] of [[0, v, up ? 40 : 0], [0, -v, up ? 0 : 40], [-side, 0, 90], [side, 0, 90]]) {
+        const x = clamp(f.rx + dx, 10 + f.lw / 2, W - 10 - f.lw / 2), y = f.ry + dy;
+        if (dx && Math.abs(x - f.rx - dx) > 2) continue; // à côté, mais sans revenir sur son propre fruit
+        const box = { dx: x - f.rx, dy, x0: x - f.lw / 2 - 2, x1: x + f.lw / 2 + 2, y0: y - 9, y1: y + 9 };
+        let c = bias + (y < (small ? 74 : 40) ? 400 : 0); // sur un téléphone, le haut est aux boutons
+        for (const g of fruits) if (g !== f) {
+          c += shared(box, { x0: g.rx - r * 1.3, x1: g.rx + r * 1.3, y0: g.ry - r * 1.3, y1: g.ry + r * 1.3 });
+          if (g.spot) c += shared(box, g.spot) * 3;
+        }
+        if (c < bc) { bc = c; f.spot = box; }
+      }
+    }
+  }
+  const labelX = f => clamp(f.x + f.spot.dx, 10 + f.lw / 2, W - 10 - f.lw / 2);
   function drawLabels(ctx) {
     const a = growT >= 900 ? 1 : clamp((growT - GROW_DUR + 0.5) / 0.5, 0, 1);
     if (a <= 0) return;
+    const small = W < 560, dpr = engine.dpr || 1, r = fruitR();
+    placeLabels(small);
     ctx.textAlign = 'center';
-    const small = W < 560, dpr = engine.dpr || 1;
-    const r = fruitR();
+    ctx.lineJoin = 'round';
     for (const f of fruits) {
-      const ready = f.realm.ready;
-      // les fruits du sommet portent leur nom au-dessus ; sur un petit écran, ceux de l'anneau intérieur le portent dessous, pour ne pas se marcher dessus
-      const above = Math.abs(f.u) < 0.75 && !(small && f.ring === 1);
-      const name = f.realm.short.toUpperCase();
-      const alpha = (ready ? 0.72 : 0.36) * a + f.hover * 0.28;
-      const ly = above ? f.y - r * 1.55 - 4 : f.y + r * 1.55 + 4;
+      const ready = f.realm.ready, name = f.realm.short.toUpperCase();
+      const lx = labelX(f), ly = f.y + f.spot.dy;
+      // sous la carte de titre, le nom s'efface le temps qu'on la lise ; il revient ensuite, ou dès qu'on approche le fruit
+      const under = +api.underTitle(lx - f.lw / 2, ly - 14, lx + f.lw / 2, ly + 14);
+      f.quiet = f.quiet === undefined ? under : f.quiet + (under - f.quiet) * 0.06;
+      const alpha = Math.max((ready ? 0.88 : 0.5) * a * (1 - f.quiet), f.hover);
+      if (alpha < 0.01) continue;
       const sp = labelSprite(name, small, dpr);
       if (sp) {
-        const lx = clamp(f.x, 10 + sp.cw / 2, W - 10 - sp.cw / 2);
         ctx.globalAlpha = Math.min(1, alpha);
-        ctx.drawImage(sp, Math.round((lx - sp.cw / 2) * dpr) / dpr, Math.round((above ? ly - 13 : ly - 3) * dpr) / dpr, sp.cw, sp.ch);
+        ctx.drawImage(sp, Math.round((lx - sp.cw / 2) * dpr) / dpr, Math.round((ly - sp.ch / 2) * dpr) / dpr, sp.cw, sp.ch);
         ctx.globalAlpha = 1;
       } else {
-        ctx.font = '400 9.5px "DM Mono", ui-monospace, monospace';
-        if ('letterSpacing' in ctx) ctx.letterSpacing = small ? '1.5px' : '3px';
-        const tw = ctx.measureText(name).width;
-        const lx = clamp(f.x, 10 + tw / 2, W - 10 - tw / 2);
-        ctx.textBaseline = above ? 'bottom' : 'top';
-        ctx.lineJoin = 'round'; ctx.lineWidth = 2.4; ctx.strokeStyle = `rgba(12,8,26,${0.72 * alpha})`;
+        labelFont(ctx, small ? 12.5 : 13, small ? 0.4 : 1.2);
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3.4; ctx.strokeStyle = `rgba(12,8,26,${0.76 * alpha})`;
         ctx.strokeText(name, lx, ly);
-        ctx.fillStyle = `rgba(239,233,255,${alpha})`;
+        ctx.fillStyle = `rgba(244,240,255,${alpha})`;
         ctx.fillText(name, lx, ly);
-        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       }
       if (f.hover > 0.05) {
-        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-        ctx.font = `italic 400 ${small ? 18 : 23}px "Cormorant Garamond", Georgia, serif`;
-        const title = ready ? f.realm.title : 'Pas encore mûr';
-        const w2 = ctx.measureText(title).width;
+        // le titre entier, de l'autre côté du fruit
+        proseFont(ctx, small ? 23 : 27);
+        const title = ready ? fr(f.realm.title) : 'Pas encore mûr', w2 = ctx.measureText(title).width, below = f.spot.dy < 0;
+        const tx = clamp(f.x, 12 + w2 / 2, W - 12 - w2 / 2), ty = below ? f.y + r * 1.6 + 6 : f.y - r * 1.6 - 6;
+        ctx.textBaseline = below ? 'top' : 'bottom';
+        ctx.lineWidth = 4; ctx.strokeStyle = `rgba(12,8,26,${0.6 * f.hover})`;
+        ctx.strokeText(title, tx, ty);
         ctx.fillStyle = `rgba(255,255,255,${f.hover})`;
-        ctx.textBaseline = above ? 'top' : 'bottom';
-        ctx.fillText(title, clamp(f.x, 10 + w2 / 2, W - 10 - w2 / 2), above ? f.y + r * 1.6 + 6 : f.y - r * 1.6 - 6);
+        ctx.fillText(title, tx, ty);
       }
     }
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
@@ -1825,12 +1848,15 @@ export function create(api, meta, opts = {}) {
   // ——— Gestes
   function fruitAt(x, y) {
     if (fruitPop() < 0.5) return null;
-    let best = null, bd = 1e9;
+    const r = fruitR();
+    let best = null, bd = 1e9, named = null;
     for (const f of fruits) {
       const d = Math.hypot(x - f.x, y - f.y);
-      if (d < fruitR() * 2 + 10 && d < bd) { bd = d; best = f; }
+      if (d < r * 2 + 10 && d < bd) { bd = d; best = f; }
+      // toucher un nom, c'est toucher son fruit
+      if (f.spot && Math.abs(x - labelX(f)) < f.lw / 2 + 4 && Math.abs(y - f.y - f.spot.dy) < 13) named = f;
     }
-    return best;
+    return bd < r * 1.25 ? best : named || best;
   }
 
   function burst(x, y, c, n = 14, sp = 120, g = -10) {

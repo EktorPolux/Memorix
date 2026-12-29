@@ -1,5 +1,5 @@
 // Sève — Les Racines : sous l'arbre, ce qui relie tout. Et tout au fond, un cœur qui est une équation.
-import { TAU, clamp, lerp, glow, drawGlow, rgba, hslToRgb, makeCanvas, makeNoise, rng, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, rgba, hslToRgb, makeCanvas, makeNoise, rng, makeLayer, blit, proseFont } from '../engine.js';
 
 export const mood = {
   root: 55, scale: 'phrygian', wave: 'sine', chord: [0, 7, 12, 15], pad: 0.065, cutoff: 320, lfo: 0.02, droneOct: 1,
@@ -424,10 +424,10 @@ export function create(api) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     if (!diving) {
-      ctx.font = 'italic 300 20px "Cormorant Garamond", Georgia, serif';
+      proseFont(ctx, 25, 400);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillStyle = `rgba(220,200,255,${0.45 + beat * 0.3})`;
+      ctx.fillStyle = `rgba(228,212,255,${0.74 + beat * 0.2})`;
       ctx.fillText('z ← z² + c', hx, hy + hr + 18);
     }
   }

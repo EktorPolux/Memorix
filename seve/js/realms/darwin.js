@@ -2,7 +2,7 @@
 // ton regard choisit, et la règle mute (les Biomorphes de Dawkins, 1986).
 // Le génome dit bien plus que la règle : le port (dressé, étalé, pleureur), l'écorce, la forme des feuilles,
 // le type et la couleur des fleurs, l'irrégularité des rameaux. Chaque planche en tire une petite description botanique.
-import { TAU, clamp, lerp, glow, drawGlow, hsl, makeCanvas, rng, angleDiff, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, hsl, makeCanvas, rng, angleDiff, makeLayer, blit, labelFont, proseFont, wrapText } from '../engine.js';
 
 export const mood = {
   root: 164.81, scale: 'majPenta', wave: 'triangle', chord: [0, 4, 7, 12], pad: 0.038, cutoff: 1300, lfo: 0.035,
@@ -138,10 +138,12 @@ export function create(api) {
   }
 
   function layout() {
-    const top = 86, bottom = 150, portrait = H > W * 1.05;
+    // en bas, la place de l'herbier ; sur un écran bas (un téléphone couché, ou debout avec les barres du navigateur), on ne
+    // la garde que s'il existe : les plantes ont besoin de hauteur
+    const portrait = H > W * 1.05, low = H < (portrait ? 760 : 520), top = low ? 74 : 86, bottom = low ? (herbier.length ? 128 : 42) : 150;
     if (!portrait) {
       const pw = Math.min(W * 0.36, 460);
-      Object.assign(parentCell, { x: 24, y: top, w: pw, h: H - top - bottom });
+      Object.assign(parentCell, { x: 24, y: top + 6, w: pw, h: H - top - bottom - 12 });
       const x0 = pw + 48, aw = W - x0 - 24, ah = H - top - bottom;
       cells.forEach((c, i) => Object.assign(c, { x: x0 + (i % 3) * (aw / 3) + 6, y: top + Math.floor(i / 3) * (ah / 2) + 6, w: aw / 3 - 12, h: ah / 2 - 12 }));
     } else {
@@ -150,7 +152,15 @@ export function create(api) {
       const y0 = top + ph + 12, ah = H - y0 - bottom, aw = W - 20;
       cells.forEach((c, i) => Object.assign(c, { x: 10 + (i % 3) * (aw / 3) + 3, y: y0 + Math.floor(i / 3) * (ah / 2) + 3, w: aw / 3 - 6, h: ah / 2 - 6 }));
     }
-    for (const c of [parentCell, ...cells]) c.cache = null;
+    // chaque planche garde la place de ses textes : la plante occupe ce qui reste
+    const m = makeCanvas(1, 1).getContext('2d');
+    for (const c of [parentCell, ...cells]) {
+      c.cache = null;
+      c.bare = c !== parentCell && c.h < 128; // trop petite pour porter aussi son numéro
+      c.top = c === parentCell ? 40 : c.bare ? 12 : 32;
+      if (c === parentCell && c.h > 200) { proseFont(m, 18); c.lines = wrapText(m, c.desc, c.w - 24); } else c.lines = [];
+      c.bot = c === parentCell ? 68 + c.lines.length * 20 : c.w < 150 ? 48 : 58;
+    }
   }
 
   function resize(w, h) {
@@ -199,8 +209,8 @@ export function create(api) {
   function fit(c, box) {
     const p = c.plant;
     const bw = Math.max(1, p.maxX - p.minX), bh = Math.max(1, Math.max(p.maxY, 0) - p.minY);
-    const k = Math.min((box.w * 0.84) / bw, (box.h * (c === parentCell ? 0.64 : 0.72)) / bh); // le parent garde de la place pour sa description
-    return { k, ox: box.x + box.w / 2 - ((p.minX + p.maxX) / 2) * k, oy: box.y + box.h * 0.12 - p.minY * k };
+    const top = box.top ?? box.h * 0.12, room = Math.max(20, box.h - top - (box.bot ?? box.h * 0.16)), k = Math.min((box.w * 0.84) / bw, room / bh);
+    return { k, ox: box.x + box.w / 2 - ((p.minX + p.maxX) / 2) * k, oy: box.y + top + (room - bh * k) * 0.5 - p.minY * k };
   }
   // les feuilles : six formes, trois tons, pour qu'un feuillage ait de la profondeur
   function leafShape(ctx, kind, x, y, a, s) {
@@ -348,25 +358,24 @@ export function create(api) {
     const small = c.w < 150;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
-    ctx.fillStyle = isParent ? 'rgba(198,255,122,0.75)' : 'rgba(220,240,210,0.45)';
-    ctx.fillText(isParent ? `PARENT · GÉNÉRATION ${generation}` : `SPÉCIMEN N° ${c.num}`, c.x + 10, c.y + 9, c.w - 16);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    labelFont(ctx, 12.5, isParent ? 1 : 0.6);
+    ctx.fillStyle = isParent ? 'rgba(206,255,140,0.95)' : 'rgba(224,242,214,0.78)';
+    if (!c.bare) ctx.fillText(isParent ? `PARENT · GÉNÉRATION ${generation}` : small ? `N° ${c.num}` : `SPÉCIMEN N° ${c.num}`, c.x + 12, c.y + 11, c.w - 20);
     ctx.textBaseline = 'bottom';
-    const descH = isParent && c.h > 220 ? 16 : 0;
-    ctx.font = `italic 400 ${isParent ? 20 : small ? 12 : 15}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillStyle = 'rgba(240,250,235,0.85)';
-    ctx.fillText(c.name, c.x + 10, c.y + c.h - (small ? 18 : 22) - descH, c.w - 16);
-    if (descH) {
-      ctx.font = 'italic 400 13px "Cormorant Garamond", Georgia, serif';
-      ctx.fillStyle = 'rgba(220,240,210,0.6)';
-      ctx.fillText(c.desc, c.x + 10, c.y + c.h - 22, c.w - 16);
-    }
-    if (!small || isParent) {
-      ctx.font = '400 9px "DM Mono", ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(220,240,210,0.5)';
-      ctx.fillText(`F → ${pretty(c.g.rule)} · ${c.g.angle.toFixed(1).replace('.', ',')}°`, c.x + 10, c.y + c.h - 7, c.w - 16);
+    ctx.fillStyle = 'rgba(244,252,240,0.96)';
+    if (small && !isParent) {
+      // sur une petite planche : le genre, puis l'espèce
+      proseFont(ctx, 17);
+      c.name.split(' ').forEach((w, i) => ctx.fillText(w, c.x + 10, c.y + c.h - 24 + i * 17, c.w - 14));
+    } else {
+      proseFont(ctx, isParent ? 27 : 20);
+      ctx.fillText(c.name, c.x + 12, c.y + c.h - 27 - (c.lines.length ? c.lines.length * 20 + 3 : 0), c.w - 20);
+      proseFont(ctx, 18);
+      ctx.fillStyle = 'rgba(224,242,214,0.88)';
+      c.lines.forEach((l, i) => ctx.fillText(l, c.x + 12, c.y + c.h - 29 - (c.lines.length - 1 - i) * 20));
+      labelFont(ctx, 12, 0);
+      ctx.fillStyle = 'rgba(224,242,214,0.76)';
+      ctx.fillText(`F → ${pretty(c.g.rule)} · ${c.g.angle.toFixed(1).replace('.', ',')}°`, c.x + 12, c.y + c.h - 9, c.w - 20);
     }
     ctx.globalAlpha = 1;
   }
@@ -386,10 +395,9 @@ export function create(api) {
     for (const c of cells) drawCard(ctx, c, t, false);
     // l'herbier, en bas : les plantes gardées
     if (herbier.length) {
-      ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+      labelFont(ctx, 12.5, 1.4);
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillStyle = 'rgba(220,240,210,0.4)';
+      ctx.fillStyle = 'rgba(224,242,214,0.76)';
       ctx.fillText('HERBIER', W / 2, H - 110);
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       herbier.forEach((c, i) => {
@@ -439,6 +447,7 @@ export function create(api) {
     if (!herbier.some(h => h.name === c.name && h.g.rule === c.g.rule)) {
       herbier.push(makeCell({ ...c.g }));
       if (herbier.length > 8) herbier.shift();
+      if (herbier.length === 1) layout(); // sur un écran bas, on lui fait une place
       audio.note(9, { type: 'glass', vel: 0.1, dur: 2 });
       api.toast({ kicker: 'Herbier', title: c.name, text: `${c.desc} Pressée entre deux pages : touche-la plus tard pour la faire revivre.`, ms: 3600 });
     }

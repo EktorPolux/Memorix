@@ -1,10 +1,10 @@
 // Sève — chef d'orchestre : les lieux, les passages entre eux, et ce qui vaut partout.
-import { createEngine, makeNoise, rng, glow, TAU, rgba, mixRgb, hexToRgb } from './engine.js';
+import { createEngine, makeNoise, rng, glow, TAU, rgba, mixRgb, hexToRgb, fr } from './engine.js';
 import { audio } from './audio.js';
 import { secrets } from './secrets.js';
 import { memory } from './memory.js';
 import { compose, garder, recueil } from './murmures.js';
-import { toast, clearToasts, titleCard, hideTitleCard, setRealmLabel, renderCarnet, setBadge } from './ui.js';
+import { toast, clearToasts, titleCard, underTitle, skipTitleCard, hideTitleCard, setRealmLabel, renderCarnet, setBadge } from './ui.js';
 
 export const REALMS = [
   { id: 'arbre', file: './realms/arbre.js', ready: true, color: '#d9c7ff', short: 'Arbre',
@@ -63,14 +63,11 @@ export const REALMS = [
     hint: ['Promène ta lanterne', 'Touche une racine · pour y envoyer la sève', 'Touche le cœur · pour y plonger'] },
 ];
 
-// À l'essai, seulement si l'adresse le demande : ?lisible (des textes plus grands), ?lentille (une lumière de film)
-const essais = new URLSearchParams(location.search);
-if (essais.has('lisible')) await import('../essai/lisible.js').catch(err => console.error(err));
-
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const resetBtn = $('btn-reset'), undoEl = $('undo');
 const engine = createEngine($('world'));
+engine.canvas.addEventListener('pointerdown', skipTitleCard, { passive: true });
 secrets.setRealms(REALMS);
 
 let current = null, busy = false, pending = null, started = false, pendingRegrow = false;
@@ -94,6 +91,7 @@ const api = {
   eclipse,
   label(text) { if (current) { current.extra = text; updateChrome(); } },
   showTitle() { if (current) titleCard(current.meta); },
+  underTitle,
   // L'Arbre prévient quand la graine a germé
   germinated() {
     started = true;
@@ -202,8 +200,8 @@ resetBtn.addEventListener('click', () => {
   undoEl.classList.add('show');
   // le texte une image plus tard : un lecteur d'écran n'annonce que ce qui change dans une zone déjà visible
   requestAnimationFrame(() => {
-    undoEl.querySelector('.t').textContent = r.title;
-    undoEl.querySelector('.d').textContent = r.more || '';
+    undoEl.querySelector('.t').textContent = fr(r.title);
+    undoEl.querySelector('.d').textContent = fr(r.more);
   });
   armUndo();
   scheduleSnapshot(current.id);
@@ -309,7 +307,7 @@ function updateChrome() {
   } else {
     back.href = '#';
     back.setAttribute('aria-label', "Retour à l'Arbre-Monde");
-    label.textContent = "L'Arbre";
+    label.textContent = 'L’Arbre';
   }
   resetBtn.hidden = !current?.instance?.reset;
   setRealmLabel(current ? current.meta.title : '', current ? current.extra : '');
@@ -390,11 +388,14 @@ function hideMurmure() { murmureEl.classList.remove('show'); }
 function showMurmure() {
   const lines = compose(current.id);
   murmureEl.textContent = '';
-  lines.forEach((l, i) => { if (i) murmureEl.append(document.createElement('br')); murmureEl.append(l); });
+  lines.forEach((l, i) => { if (i) murmureEl.append(document.createElement('br')); murmureEl.append(fr(l)); });
   const who = document.createElement('span');
   who.className = 'who';
-  who.textContent = current.meta.title;
+  who.textContent = fr(current.meta.title);
   murmureEl.append(who);
+  // au-dessus de la barre du tableau, s'il en a une (elle fait parfois deux rangées)
+  const bar = document.querySelector('.realm-bar, .alchemy-bar');
+  murmureEl.style.bottom = bar ? `${Math.round(innerHeight - bar.getBoundingClientRect().top + 20)}px` : '';
   murmureEl.classList.add('show');
   murLast = performance.now();
   clearTimeout(murTimer);
@@ -405,7 +406,8 @@ function showMurmure() {
 engine.listeners.frame.push(() => {
   if (murmureEl.classList.contains('show')) { if (engine.idle() < 0.4) hideMurmure(); return; }
   if (!started || busy || iris || !current || !carnet.hidden) return;
-  if (engine.idle() > 24 && performance.now() - murLast > 80000) showMurmure();
+  // (jamais par-dessus la carte de titre : en voyage, on arrive sans avoir rien touché)
+  if (engine.idle() > 24 && performance.now() - murLast > 80000 && !underTitle()) showMurmure();
 });
 
 // Éclipse : le passage d'Umbra
@@ -464,6 +466,5 @@ function seuilStart() {
 api.seuilStart = seuilStart;
 document.body.classList.add('pre');
 setBadge(secrets.count());
-if (essais.has('lentille')) import('../essai/lentille.js').then(m => m.lentille(engine, () => document.body.dataset.realm, raison => toast({ kicker: 'Essai', title: raison === 'ici' ? 'La lentille se retire ici' : 'La lentille se retire', text: raison === 'perdue' ? 'La carte graphique a dû la lâcher. Tout continue sans elle.' : 'Ton appareil peinait avec elle. Tout continue sans elle.', ms: 1000 }))).catch(err => console.error(err));
 engine.start();
 go('arbre', { intro: true }).then(checkClock);

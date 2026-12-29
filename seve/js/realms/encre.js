@@ -71,9 +71,9 @@ export function create(api) {
     b.setAttribute('aria-label', 'Encre ' + ink.name);
     b.title = ink.name;
     const dot = document.createElement('span');
-    dot.style.cssText = `width:11px;height:11px;border-radius:50%;background:rgb(${ink.c.join(',')});box-shadow:0 0 8px rgba(${ink.c.join(',')},.6)`;
+    dot.style.cssText = `width:16px;height:16px;border-radius:50%;background:rgb(${ink.c.join(',')});box-shadow:0 0 8px rgba(${ink.c.join(',')},.6)`;
     b.append(dot);
-    b.style.padding = '0 11px';
+    b.style.padding = '0';
     b.addEventListener('click', () => pick(i));
     bar.append(b);
     inkBtns.push(b);

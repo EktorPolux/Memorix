@@ -1,7 +1,7 @@
 // Sève — La Chambre des Flocons : le modèle de Reiter (2005). Un flocon est l'histoire exacte des nuages qu'il traverse.
 // La glace est rendue translucide, en relief, sous une lumière qui tourne ; chaque flocon fini raconte sa vie,
 // puis se pose sur le velours noir, comme ceux que Wilson Bentley photographiait dans le Vermont.
-import { TAU, clamp, lerp, glow, drawGlow, makeCanvas, makeNoise, easeInOut, makeLayer, blit, rng } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, makeCanvas, makeNoise, easeInOut, makeLayer, blit, rng, labelFont, proseFont, wrapText } from '../engine.js';
 
 export const mood = {
   root: 261.63, scale: 'wholetone', wave: 'sine', chord: [0, 4, 8], pad: 0.035, cutoff: 1800, lfo: 0.02, droneOct: 0.25,
@@ -62,7 +62,7 @@ export function create(api) {
     cell = (Math.min(W * (narrow ? 0.92 : 0.8), H * 0.74)) / (2 * M);
     // le velours noir de Bentley, en bas ; le diagramme de Nakaya à côté, ou en haut sur un petit écran
     const dw = 132, dh = 92;
-    diag = narrow ? { x: W - dw - 16, y: 74 } : { x: W - dw - 20, y: H - dh - 42 };
+    diag = narrow ? { x: W - dw - 16, y: 91 } : { x: W - dw - 20, y: H - dh - 46 };
     strip = { x: 18, y: H - (narrow ? 62 : 34) - 66, w: (narrow ? W - 36 : W - dw - 58), h: 66 };
     slots = Math.max(3, Math.floor(strip.w / 70));
     resting.forEach((f, k) => { f.slot = k; });
@@ -413,21 +413,17 @@ export function create(api) {
   function drawStory(ctx) {
     if (!story || story.t > 9) return;
     const a = clamp(story.t / 0.8, 0, 1) * clamp((9 - story.t) / 1.4, 0, 1);
-    const y = Math.min(cy + M * cell * 0.86 + 26, strip.y - 70);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.font = '400 9.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-    ctx.fillStyle = `rgba(200,220,255,${0.6 * a})`;
+    const small = W < 600, lh = small ? 24 : 27;
+    proseFont(ctx, small ? 20 : 23);
+    if (story.W !== W) { story.W = W; story.lines = wrapText(ctx, story.text, Math.min(W - 36, 680)); }
+    const lines = story.lines, y = Math.min(cy + M * cell * 0.86 + 22, strip.y - 54 - lines.length * lh);
+    ctx.fillStyle = `rgba(238,244,255,${0.96 * a})`;
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 22 + i * lh));
+    labelFont(ctx, 12.5, 1.4);
+    ctx.fillStyle = `rgba(206,224,255,${0.84 * a})`;
     ctx.fillText(story.title.toUpperCase(), W / 2, y);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    ctx.font = `italic 300 ${W < 600 ? 15 : 18}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillStyle = `rgba(235,242,255,${0.9 * a})`;
-    const maxW = Math.min(W - 40, 640), words = story.text.split(' '), lines = [];
-    let line = '';
-    for (const w of words) { const tt = line ? line + ' ' + w : w; if (line && ctx.measureText(tt).width > maxW) { lines.push(line); line = w; } else line = tt; }
-    if (line) lines.push(line);
-    lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 18 + i * 21));
   }
 
   // le velours de Bentley : les flocons y reposent, côte à côte ; on peut souffler dessus pour les faire fondre
@@ -459,12 +455,12 @@ export function create(api) {
         ctx.beginPath(); ctx.arc(sx - 1.5, sy + dy - 1.5, 1.2, 0, TAU); ctx.fill();
       }
     }
-    ctx.font = '400 8px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+    // son étiquette est posée au-dessus : les flocons, eux, ont tout le velours
+    labelFont(ctx, 12, 0.8);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(200,220,255,0.28)';
-    ctx.fillText(w > 420 ? 'VELOURS NOIR · À LA MANIÈRE DE W. BENTLEY' : 'VELOURS NOIR', x + w - 8, y + h - 6);
+    ctx.fillStyle = 'rgba(206,224,255,0.66)';
+    ctx.fillText(w > 420 ? 'VELOURS NOIR · À LA MANIÈRE DE W. BENTLEY' : 'VELOURS NOIR', x + w - 2, y - 8);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   }
 
@@ -474,15 +470,13 @@ export function create(api) {
     ctx.strokeStyle = 'rgba(200,220,255,0.22)';
     ctx.lineWidth = 1;
     ctx.strokeRect(x0, y0, w, h);
-    ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
-    ctx.fillStyle = 'rgba(200,220,255,0.4)';
+    labelFont(ctx, 12, 0.5);
+    ctx.fillStyle = 'rgba(206,224,255,0.78)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('VAPEUR ↑', x0 + 6, y0 + 6);
+    ctx.fillText('VAPEUR ↑', x0, y0 - 16);
     ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('HUMIDITÉ →', x0 + w - 6, y0 + h - 5);
+    ctx.fillText('HUMIDITÉ →', x0 + w, y0 + h + 6);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     const bx = x0 + ((beta - 0.32) / 0.64) * w, by = y0 + ((Math.log10(gamma) + 2.3) / -1.7) * h;
     ctx.globalCompositeOperation = 'lighter';

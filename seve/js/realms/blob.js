@@ -1,5 +1,5 @@
 // Sève — Les Chemins du Blob : Physarum polycephalum (modèle de Jones, 2010). Pas de cerveau, et pourtant il trouve.
-import { TAU, clamp, lerp, glow, drawGlow, hexToRgb, makeCanvas, makeNoise, rng } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, hexToRgb, makeCanvas, makeNoise, rng, labelFont } from '../engine.js';
 
 export const mood = {
   root: 98, scale: 'hirajoshi', wave: 'sine', chord: [0, 7, 12, 19], pad: 0.05, cutoff: 560, lfo: 0.09, droneOct: 1,
@@ -10,7 +10,7 @@ const SA = 0.39, RA = 0.52, SO = 9, SS = 1, DEP = 1.8, FOOD = 2.4, DIFF = 0.35, 
 const STOPS = [[0, '#0a0805'], [0.25, '#3a2606'], [0.5, '#a8700f'], [0.78, '#f0bf3a'], [1, '#fff4b8']].map(([p, c]) => [p, hexToRgb(c)]);
 // Villes autour de Tokyo (latitude, longitude) — à la manière de Tero et al., Science, 2010
 const CITIES = [[35.68, 139.76, 2], [35.44, 139.64], [35.53, 139.7], [35.61, 140.12], [35.69, 139.98], [35.79, 139.9], [35.87, 139.97], [35.86, 140.03], [35.78, 140.32], [35.72, 140.22], [36.08, 140.11], [36.08, 140.2], [36.37, 140.47], [36.56, 139.88], [36.31, 139.8], [36.18, 139.71], [35.98, 139.75], [35.89, 139.79], [35.91, 139.62], [35.98, 139.59], [36.15, 139.39], [35.92, 139.49], [35.8, 139.47], [35.79, 139.26], [35.66, 139.32], [35.7, 139.41], [35.55, 139.45], [35.57, 139.37], [35.44, 139.36], [35.33, 139.35], [35.34, 139.49], [35.32, 139.55], [35.28, 139.67], [35.26, 139.15], [35.38, 139.92], [35.5, 140.12], [36.32, 139.0], [36.39, 139.06]];
-const NAMES = [['TOKYO', 35.68, 139.76], ['YOKOHAMA', 35.44, 139.64], ['CHIBA', 35.61, 140.12], ['NARITA', 35.78, 140.32], ['TSUKUBA', 36.08, 140.11], ['HACHIŌJI', 35.66, 139.32], ['UTSUNOMIYA', 36.56, 139.88], ['MITO', 36.37, 140.47]];
+const NAMES = [['TOKYO', 35.68, 139.76], ['YOKOHAMA', 35.44, 139.64, 'right', 10, 34], ['CHIBA', 35.61, 140.12, 'left', -9], ['NARITA', 35.78, 140.32], ['TSUKUBA', 36.08, 140.11], ['HACHIŌJI', 35.66, 139.32], ['UTSUNOMIYA', 36.56, 139.88], ['MITO', 36.37, 140.47]];
 const BAY = [[35.62, 139.78], [35.53, 139.78], [35.45, 139.68], [35.33, 139.69], [35.25, 139.74], [35.2, 139.8], [35.3, 139.83], [35.37, 139.88], [35.48, 140.02], [35.58, 140.07], [35.66, 140.0], [35.64, 139.9]];
 
 export function create(api) {
@@ -46,7 +46,7 @@ export function create(api) {
     W = w; H = h;
     grains = []; bayPoly = null;
     if (mode !== 'libre') { mode = 'libre'; api.label(''); }
-    dx0 = Math.round(W * 0.05); dy0 = Math.round(Math.max(76, H * 0.11));
+    dx0 = Math.round(W * 0.05); dy0 = Math.round(Math.max(84, H * 0.11));
     dw = Math.round(W * 0.9); dh = Math.round(H - dy0 - Math.max(44, H * 0.07));
     cs = clamp(Math.round(Math.sqrt((dw * dh) / (90000 * q))), 2, 5);
     cols = Math.floor(dw / cs); rows = Math.floor(dh / cs);
@@ -327,16 +327,6 @@ export function create(api) {
       bayPoly.forEach(([gx, gy], j) => (j ? ctx.lineTo : ctx.moveTo).call(ctx, dx0 + gx * cs, dy0 + gy * cs));
       ctx.closePath();
       ctx.stroke();
-      ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const [bx, by] = bayPoly.reduce((a, [x, y]) => [a[0] + x / bayPoly.length, a[1] + y / bayPoly.length], [0, 0]);
-      ctx.fillStyle = 'rgba(170,210,235,0.55)';
-      ctx.fillText('BAIE DE TOKYO', dx0 + bx * cs, dy0 + by * cs);
-      ctx.fillStyle = 'rgba(255,236,190,0.5)';
-      for (const [name, la, lo] of NAMES) { const [gx, gy] = geoToGrid(la, lo); ctx.fillText(name, dx0 + gx * cs, dy0 + gy * cs - Math.max(10, 3 * cs) - 6); }
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     }
     // flocons d'avoine
     for (const fd of foods) {
@@ -361,6 +351,7 @@ export function create(api) {
       }
       ctx.stroke();
     }
+    if (mode === 'tokyo' && bayPoly) drawNames(ctx);
     if (light) {
       ctx.globalCompositeOperation = 'lighter';
       drawGlow(ctx, glow([255, 250, 230], 64), light.x, light.y, 90, 0.35);
@@ -373,11 +364,10 @@ export function create(api) {
     ctx.lineWidth = 1.5;
     roundRect(ctx, dx0, dy0, cols * cs, rows * cs, 18);
     ctx.stroke();
-    ctx.font = '400 9.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+    labelFont(ctx, 12.5, 1.2);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(255,230,170,0.5)';
+    ctx.fillStyle = 'rgba(255,234,184,0.82)';
     ctx.fillText('PHYSARUM POLYCEPHALUM · BOÎTE N° 8', W / 2, dy0 - 10);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     const mx = dx0 + cols * cs - 34, my = dy0 + rows * cs - 30;
@@ -385,6 +375,26 @@ export function create(api) {
     ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 9, my - 3); ctx.lineTo(mx + 18, my); ctx.lineTo(mx + 27, my - 3); ctx.lineTo(mx + 27, my + 16); ctx.lineTo(mx + 18, my + 19); ctx.lineTo(mx + 9, my + 16); ctx.lineTo(mx, my + 19); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(120,100,70,0.9)';
     ctx.beginPath(); ctx.moveTo(mx + 9, my - 3); ctx.lineTo(mx + 9, my + 16); ctx.moveTo(mx + 18, my); ctx.lineTo(mx + 18, my + 19); ctx.stroke();
+  }
+  // les noms de la carte, par-dessus tout, cernés de sombre : ils se lisent même sur l'or du réseau
+  function drawNames(ctx) {
+    labelFont(ctx, 12, 0.6);
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(10,8,5,0.82)';
+    const nom = (s, x, y) => { ctx.strokeText(s, x, y); ctx.fillText(s, x, y); };
+    const xs = bayPoly.map(p => p[0]), [bx, by] = bayPoly.reduce((a, [x, y]) => [a[0] + x / bayPoly.length, a[1] + y / bayPoly.length], [0, 0]);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(190,224,244,0.92)';
+    // la baie est étroite sur un téléphone : son nom y tient sur deux lignes
+    const wide = (Math.max(...xs) - Math.min(...xs)) * cs > 170, x0 = dx0 + bx * cs, y0 = dy0 + by * cs;
+    if (wide) nom('BAIE DE TOKYO', x0, y0); else { nom('BAIE DE', x0 + 3, y0 - 8); nom('TOKYO', x0 + 3, y0 + 7); }
+    ctx.fillStyle = 'rgba(255,240,204,0.94)';
+    for (const [name, la, lo, align = 'center', dx = 0, dy = 0] of NAMES) {
+      const [gx, gy] = geoToGrid(la, lo);
+      ctx.textAlign = align;
+      nom(name, dx0 + gx * cs + dx, dy0 + gy * cs - Math.max(10, 3 * cs) - 6 + dy);
+    }
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   }
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();

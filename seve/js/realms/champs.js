@@ -1,6 +1,6 @@
 // Sève — Les Lignes de Force : des aimants, de la limaille de fer qui s'oriente, des lignes qui coulent
 // du nord au sud, ta main qui devient boussole, et une bobine où l'on rejoue l'induction de Faraday (1831).
-import { TAU, clamp, glow, drawGlow, makeCanvas, angleDiff, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, glow, drawGlow, makeCanvas, angleDiff, makeLayer, blit, labelFont } from '../engine.js';
 
 export const mood = {
   root: 87.31, scale: 'dorian', wave: 'sine', chord: [0, 7, 12], pad: 0.045, cutoff: 600, lfo: 0.03,
@@ -293,7 +293,7 @@ export function create(api) {
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-L / 2, -Wd / 2, L, Wd, 4); else ctx.rect(-L / 2, -Wd / 2, L, Wd); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.font = `600 ${Math.round(Wd * 0.55)}px "DM Mono", ui-monospace, monospace`;
+    labelFont(ctx, Math.round(Wd * 0.6), 0, 600);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', L * 0.32, 1);
@@ -328,11 +328,10 @@ export function create(api) {
       ctx.strokeStyle = i % 2 ? 'rgba(214,130,70,0.95)' : 'rgba(240,160,95,0.95)';
       ctx.beginPath(); ctx.ellipse(cx, y, 6, R, 0, 0, TAU); ctx.stroke();
     }
-    ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+    labelFont(ctx, 12, 1.4);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(240,200,160,0.5)';
+    ctx.fillStyle = 'rgba(246,212,178,0.84)';
     ctx.fillText('BOBINE', x, y + R + 8);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   }

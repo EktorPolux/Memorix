@@ -1,6 +1,6 @@
 // Sève — L'Atelier de Fourier : toute forme fermée est une somme de cercles qui tournent.
 // Ptolémée empilait déjà des épicycles pour imiter le ciel ; Fourier a montré qu'on peut tout imiter ainsi.
-import { TAU, clamp, glow, drawGlow, hslToRgb, makeLayer, blit, rng } from '../engine.js';
+import { TAU, clamp, glow, drawGlow, hslToRgb, makeLayer, blit, rng, labelFont, proseFont, wrapText, fr } from '../engine.js';
 
 export const mood = { root: 130.81, scale: 'majPenta', wave: 'sine', chord: [0, 7, 12], pad: 0.03, cutoff: 900, lfo: 0.03, motif: false };
 
@@ -108,7 +108,7 @@ function resample(raw) {
 
 export function create(api) {
   const { audio, secrets, input, engine } = api;
-  let W = api.W, H = api.H, cx = 0, cy = 0, S = 1;
+  let W = api.W, H = api.H, cx = 0, cy = 0, S = 1, headA = 0;
   let shape = null, coeffs = [], nIdx = 11, tau = 0, trail = [], galleryIdx = 0, periods = 0, minusUsed = false;
   let drawing = null, voice = null, ghost = null, ghostA = 0, bgl = null;
   // ce que la plume vient de finir ne s'éteint pas d'un coup : comme sur une photographie à longue pose, la figure
@@ -352,17 +352,44 @@ export function create(api) {
     // le nom de la forme, et son équation
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.font = `italic 300 ${W < 560 ? 24 : 30}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.fillText(shape.name, W / 2, 70);
+    // sur un écran large, le haut est libre entre les boutons : le nom y monte, et laisse de l'air à la figure ; sur un
+    // téléphone couché, il n'y a de place qu'à côté d'elle
+    const small = W < 560, side = H < 480 && W > H, y0 = side ? 84 : W >= 700 ? 26 : 72, tx = side ? W * 0.075 : W / 2;
+    headA += ((side && api.underTitle() ? 0 : 1) - headA) * 0.08;
+    ctx.globalAlpha = headA;
+    if (side) ctx.textAlign = 'left';
+    proseFont(ctx, small || side ? 32 : 38, 400);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    const names = wrapText(ctx, shape.name, side ? W * 0.27 : W - 24);
+    names.forEach((l, i) => ctx.fillText(l, tx, y0 + 16 + i * 32));
     if (!shape.user) {
-      ctx.font = '400 8.5px "DM Mono", ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(200,210,255,0.3)';
-      ctx.fillText(`${galleryIdx + 1} / ${GALLERY.length}`, W / 2, 56);
+      labelFont(ctx, 12, 0.5);
+      ctx.fillStyle = 'rgba(208,218,255,0.66)';
+      ctx.fillText(`${galleryIdx + 1} / ${GALLERY.length}`, tx, y0);
     }
-    ctx.font = '400 10px "DM Mono", ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(200,210,255,0.5)';
-    ctx.fillText(shape.eq, W / 2, 108, W - 40);
+    let ty = y0 + (small || side ? 58 : 66) + (names.length - 1) * 32;
+    for (const l of caption(ctx, shape.eq, side ? W * 0.25 : Math.min(W - 36, 760), small || side)) {
+      if (l.prose) proseFont(ctx, small || side ? 20 : 22); else labelFont(ctx, small || side ? 12.5 : 13.5, 0);
+      ctx.fillStyle = l.prose ? 'rgba(226,232,255,0.92)' : 'rgba(208,218,255,0.86)';
+      ctx.fillText(l.text, tx, ty);
+      ty += l.prose ? (small || side ? 23 : 25) : 20;
+    }
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.globalAlpha = 1;
+  }
+  // Sous le nom, la formule (en chasse fixe) et ce qu'on en dit (en toutes lettres). Une formule trop longue se coupe entre
+  // ses morceaux, puis entre deux termes, jamais au milieu de l'un d'eux. Calculé une fois par forme et par largeur.
+  let capKey = '', cap = [];
+  function caption(ctx, eq, maxW, small) {
+    if (capKey === eq + maxW) return cap;
+    capKey = eq + maxW; cap = [];
+    const parts = eq.split(' · '), math = parts.filter(p => / = /.test(p)), prose = parts.filter(p => !/ = /.test(p)).join(' · ');
+    labelFont(ctx, small ? 12.5 : 13.5, 0);
+    if (math.length && ctx.measureText(math.join(' · ')).width <= maxW) cap.push({ text: math.join(' · ') });
+    else for (const p of math) for (const text of wrapText(ctx, p.replace(/(\d) (?=cos|sin)/g, '$1\u00a0').replace(/(cos|sin)(\S*) (?=[\dθt(])/g, '$1$2\u00a0'), maxW)) cap.push({ text });
+    proseFont(ctx, small ? 20 : 22);
+    if (prose) for (const text of wrapText(ctx, prose, maxW)) cap.push({ text, prose: true });
+    return cap;
   }
 
   // ——— Gestes : dessiner une boucle, ou toucher pour changer de forme

@@ -10,7 +10,7 @@
 // De près, tout est filtré et grenu ; au loin, la carte est pré-moyennée (plus de fourmillement). L'eau reflète le ciel
 // (miroir au loin, transparente sous toi), avec le chemin d'or du soleil et l'écume des rivages ; la brume dort dans les
 // creux, et les lointains prennent exactement la couleur du ciel derrière eux. Tout est calculé : pas une image.
-import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, rgba, mixRgb, makeCanvas, rng, hslToRgb } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, angleDiff, glow, drawGlow, rgba, mixRgb, makeCanvas, rng, hslToRgb, proseFont, wrapText } from '../engine.js';
 
 export const mood = {
   root: 146.83, scale: 'lydian', wave: 'sine', chord: [0, 7, 11, 16], pad: 0.045, cutoff: 1500, lfo: 0.03,
@@ -1593,14 +1593,27 @@ export function create(api) {
           // le vœu s'écrit, se lit, puis s'efface en montant
           const wt = l.wish.t, wa = Math.min(1, wt / 0.8) * (wt > 5 ? Math.max(0, 1 - (wt - 5) / 2.5) : 1) * a;
           if (wa > 0.01) {
-            ctx.globalAlpha = wa;
-            ctx.font = `italic 300 ${Math.round(clamp(9 + s * 1.2, 13, 19))}px "Cormorant Garamond", Georgia, serif`;
+            // il reste dans l'écran (qui penche et zoome dans les virages) quand sa lanterne en approche le bord, et s'efface
+            // avec elle quand elle le passe
+            const big = W < 560 ? 23 : 27, px = Math.round(clamp(14 + s * 1.2, 20, big)), wish = l.wish;
+            if (wish.W !== W) {
+              // coupé une fois, à sa plus grande taille : les lignes ne sautent pas quand la lanterne s'éloigne
+              wish.W = W;
+              proseFont(ctx, big);
+              wish.lines = wrapText(ctx, `« ${wish.text} »`, W * 0.86 - 24);
+              wish.wide = Math.max(...wish.lines.map(w => ctx.measureText(w).width));
+            }
+            proseFont(ctx, px);
+            const wy = y - s * 1.6 - 8 - wt * 3, cr = Math.cos(view.roll), mid = W / 2 + (wy - H / 2) * Math.tan(view.roll);
+            const free = Math.max(0, (W / 2 - 18) / view.zoom / cr - wish.wide * px / big / 2), wx = clamp(x, mid - free, mid + free);
+            const sx = W / 2 + view.zoom * ((x - W / 2) * cr - (y - H / 2) * Math.sin(view.roll));
+            ctx.globalAlpha = wa * clamp(1 + Math.min(sx, W - sx) / 40, 0, 1);
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
             ctx.shadowColor = 'rgba(10,6,24,0.9)';
             ctx.shadowBlur = 8;
             ctx.fillStyle = 'rgba(255,226,196,0.95)';
-            ctx.fillText('« ' + l.wish.text + ' »', x, y - s * 1.6 - 8 - wt * 3);
+            wish.lines.forEach((w, i) => ctx.fillText(w, wx, wy - (wish.lines.length - 1 - i) * px * 1.15));
             ctx.shadowBlur = 0;
           }
         }

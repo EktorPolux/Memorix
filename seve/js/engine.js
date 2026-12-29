@@ -170,6 +170,43 @@ export function drawGlow(ctx, sprite, x, y, r, alpha = 1) {
   ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
 }
 
+// Écrire dans un tableau. Deux voix seulement : l'étiquette (chasse fixe, en capitales, serrée) et la phrase (empattements,
+// un peu grasse). On les lit sans ses lunettes : jamais moins de douze pixels pour l'une, de seize pour l'autre.
+export const MONO = '"DM Mono", ui-monospace, monospace', SERIF = '"Cormorant Garamond", Georgia, serif';
+export function labelFont(ctx, px = 12.5, space = 1.2, weight = 400) {
+  ctx.font = `${weight} ${Math.max(12, px)}px ${MONO}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = space + 'px';
+}
+export function proseFont(ctx, px = 20, weight = 500, style = 'italic') {
+  ctx.font = `${style} ${weight} ${Math.max(16, px)}px ${SERIF}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+// La typographie française : l'apostrophe courbe, et une espace insécable devant « : ; ! ? », dans les guillemets, et entre
+// un nombre et la suite (9 232, 50 µm) : ni deux-points ni unité ne commencent jamais une ligne
+export const fr = s => String(s ?? '').replace(/(\p{L})'/gu, '$1’').replace(/ ([:;!?»%])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
+  .replace(/(\d) (?=\d|[°/%]|(?:nm|µm|m|km|h|s)(?![\p{L}\d]))/gu, '$1\u00a0').replace(/\/ (?=\d)/g, '/\u00a0');
+// Couper un texte en lignes qui tiennent dans une largeur (la police doit être déjà choisie), puis les équilibrer : on
+// resserre tant que le nombre de lignes ne change pas, pour ne pas laisser un mot seul sur la dernière. Un texte aligné à
+// gauche (mode « fin ») n'est resserré que si cela arrive.
+export function wrapText(ctx, text, maxW, balance = true) {
+  const words = fr(text).split(' '), space = ctx.measureText(' ').width, sizes = words.map(w => ctx.measureText(w).width);
+  const cut = max => {
+    const out = [];
+    let line = '', w = 0;
+    words.forEach((word, i) => {
+      if (line && w + space + sizes[i] > max) { out.push(line); line = word; w = sizes[i]; } else { line = line ? line + ' ' + word : word; w += (w ? space : 0) + sizes[i]; }
+    });
+    if (line) out.push(line);
+    return out;
+  };
+  let best = cut(maxW);
+  if (best.length > 1 && (balance !== 'fin' || ctx.measureText(best[best.length - 1]).width < maxW * 0.28)) {
+    let lo = Math.max(maxW / best.length * 0.8, ...sizes), hi = maxW;
+    for (let i = 0; i < 7; i++) { const mid = (lo + hi) / 2, t = cut(mid); if (t.length === best.length) { hi = mid; best = t; } else lo = mid; }
+  }
+  return best;
+}
+
 export function makeCanvas(w, h) {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w));

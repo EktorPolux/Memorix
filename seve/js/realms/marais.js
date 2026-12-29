@@ -1,5 +1,5 @@
 // Sève — Le Marais de Turing : deux substances qui se poursuivent (Gray-Scott), et la matière se met à dessiner.
-import { TAU, clamp, lerp, smoothstep, glow, drawGlow, hexToRgb, makeCanvas, makeNoise } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, glow, drawGlow, hexToRgb, makeCanvas, makeNoise, labelFont } from '../engine.js';
 
 export const mood = {
   root: 123.47, scale: 'hirajoshi', wave: 'sine', chord: [0, 7, 15], pad: 0.05, cutoff: 600, lfo: 0.03,
@@ -28,6 +28,7 @@ export function create(api) {
   let reg = 0, regT = 0, from = REGIMES[0], to = REGIMES[0], F = to.f, Kk = to.k, mix = 1, omegaUntil = -1;
   let stepsPF = 6, labelTaps = [], stroke = null, lastBubble = 0, drawn = false;
   const wisps = [], sparks = [];
+  let headA = 0; // l'inscription du haut, qui s'efface sous la carte de titre
   let wash = null, calm = 0; // le marais recommence (plus bas), et la pluie de spores attend un peu
   // palette : de l'eau noire à l'ivoire, avec un liseré d'or
   const lut = new Uint32Array(256);
@@ -279,29 +280,33 @@ export function create(api) {
     ctx.globalAlpha = 1;
 
     // le régime courant, écrit au-dessus du marais, sur une ombre douce pour qu'il se lise même sur les taches claires
+    // (il attend que la carte de titre soit partie, quand elle est dessous)
+    headA += ((api.underTitle(W / 2 - 100, 70, W / 2 + 100, 112) ? 0 : 1) - headA) * 0.08;
+    ctx.globalAlpha = headA;
     {
-      const R = Math.min(W * 0.48, 230);
+      const R = Math.min(W * 0.5, 250);
       ctx.save();
       ctx.translate(W / 2, 86);
       ctx.scale(1, 0.26);
       const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
-      sh.addColorStop(0, 'rgba(2,7,7,0.76)');
-      sh.addColorStop(0.62, 'rgba(2,7,7,0.46)');
+      sh.addColorStop(0, 'rgba(2,7,7,0.86)');
+      sh.addColorStop(0.62, 'rgba(2,7,7,0.6)');
       sh.addColorStop(1, 'rgba(2,7,7,0)');
       ctx.fillStyle = sh;
       ctx.fillRect(-R, -R, R * 2, R * 2);
       ctx.restore();
     }
-    ctx.font = '400 10px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    labelFont(ctx, 13.5, 1.6);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const r = to;
-    ctx.fillStyle = 'rgba(243,231,201,0.7)';
+    ctx.fillStyle = 'rgba(248,238,212,0.95)';
     ctx.fillText(`RÉGIME ${r.g} — ${r.name.toUpperCase()}`, W / 2, 74);
-    ctx.fillStyle = 'rgba(243,231,201,0.4)';
-    ctx.fillText(`f = ${F.toFixed(4)}   k = ${Kk.toFixed(4)}`, W / 2, 92);
+    labelFont(ctx, 12.5, 0.8);
+    ctx.fillStyle = 'rgba(248,238,212,0.78)';
+    ctx.fillText(`f = ${F.toFixed(4)}   k = ${Kk.toFixed(4)}`, W / 2, 95);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.globalAlpha = 1;
     if (stroke && stroke.pts.length > 1) {
       ctx.strokeStyle = 'rgba(255,240,200,0.18)';
       ctx.lineWidth = 1;

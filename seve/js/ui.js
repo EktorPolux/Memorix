@@ -1,4 +1,5 @@
 // Sève — interface autour du canvas : notifications, carte de titre, carnet.
+import { fr } from './engine.js';
 
 const $ = id => document.getElementById(id);
 
@@ -7,10 +8,10 @@ export function toast({ kicker = 'Secret trouvé', title = '', text = '', ms = 7
   if (!box) return;
   const el = document.createElement('div');
   el.className = 'toast';
-  const k = document.createElement('p'); k.className = 'k'; k.textContent = '✦ ' + kicker;
-  const t = document.createElement('p'); t.className = 't'; t.textContent = title;
+  const k = document.createElement('p'); k.className = 'k'; k.textContent = '✦ ' + fr(kicker);
+  const t = document.createElement('p'); t.className = 't'; t.textContent = fr(title);
   el.append(k, t);
-  if (text) { const d = document.createElement('p'); d.className = 'd'; d.textContent = text; el.append(d); }
+  if (text) { const d = document.createElement('p'); d.className = 'd'; d.textContent = fr(text); el.append(d); }
   box.prepend(el);
   while (box.children.length > 3) box.lastChild.remove();
   el.shownAt = performance.now();
@@ -27,34 +28,39 @@ export function setBadge(n, pop = false) {
   if (pop) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
 }
 
-let tcTimer = 0;
+let tcTimer = 0, tcBox = null, tcAt = 0;
+// la carte de titre recouvre-t-elle ce rectangle ? Un tableau s'en sert pour taire ce qu'il écrit dessous, le temps qu'on la lise
+export const underTitle = (x0 = -1e9, y0 = -1e9, x1 = 1e9, y1 = 1e9) => !!tcBox && x1 > tcBox.left && x0 < tcBox.right && y1 > tcBox.top && y0 < tcBox.bottom;
+function closeTitle() { tcBox = null; $('title-card').classList.remove('show'); }
 export function titleCard(meta, { hold = 4200 } = {}) {
   const card = $('title-card');
-  $('tc-kicker').textContent = meta.kicker || '';
-  $('tc-title').textContent = meta.title || '';
-  $('tc-sub').textContent = meta.sub || '';
-  const hint = $('tc-hint');
-  hint.textContent = '';
-  (meta.hint || []).forEach((h, i) => {
-    if (i) hint.append(document.createElement('br'));
-    const [verb, rest] = h.split(' · ');
-    const b = document.createElement('b'); b.textContent = verb;
-    hint.append(b);
-    if (rest) hint.append(' · ' + rest);
-  });
+  $('tc-kicker').textContent = fr(meta.kicker);
+  $('tc-title').textContent = fr(meta.title);
+  $('tc-sub').textContent = fr(meta.sub);
+  $('tc-hint').replaceChildren(...(meta.hint || []).map(h => {
+    const [verb, rest] = fr(h).split(' · ');
+    const line = document.createElement('span'), b = document.createElement('b');
+    b.textContent = verb;
+    line.append(b);
+    if (rest) line.append('\u00a0· ' + rest);
+    return line;
+  }));
   card.classList.add('show');
+  tcBox = card.getBoundingClientRect(); tcAt = performance.now();
   clearTimeout(tcTimer);
-  tcTimer = setTimeout(() => card.classList.remove('show'), hold);
+  tcTimer = setTimeout(closeTitle, hold);
 }
-export function hideTitleCard() { clearTimeout(tcTimer); $('title-card').classList.remove('show'); }
+export function hideTitleCard() { clearTimeout(tcTimer); closeTitle(); }
+// dès qu'on touche le tableau, elle s'efface (le « ? » la rappelle) ; pas tout de suite : ce serait la fin du geste qui l'a ouvert
+export function skipTitleCard() { if (tcBox && performance.now() - tcAt > 900) hideTitleCard(); }
 
 // le lieu, puis ce qui s'y passe ; sur un petit écran, il n'y a de place que pour le second (voir le style)
 export function setRealmLabel(place, state = '') {
   const el = $('realm-label');
   if (!el) return;
   const a = document.createElement('span'), b = document.createElement('span');
-  a.className = 'lieu'; a.textContent = place + (state ? ' · ' : '');
-  b.textContent = state;
+  a.className = 'lieu'; a.textContent = fr(place) + (state ? ' · ' : '');
+  b.textContent = fr(state);
   el.classList.toggle('etat', !!state);
   el.replaceChildren(a, b);
 }
@@ -66,7 +72,7 @@ export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', so
   const ready = realms.filter(r => r.ready);
   const groups = [{ id: 'monde', title: 'Partout', kicker: 'Dans tout le monde', color: '#efe9ff', ready: true }, ...realms];
   let total = 0, got = 0;
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = fr(text); return e; };
   for (const g of groups) {
     const items = secrets.all().filter(s => s.realm === g.id);
     if (!g.ready && !items.length) continue;
@@ -129,13 +135,13 @@ export function renderCarnet({ realms, secrets, onGo, lockedText = 'scellé', so
     const r = realms.find(x => x.id === m.r);
     const p = el('p', 'poeme');
     if (r) p.style.setProperty('--c', r.color);
-    m.l.forEach((line, i) => { if (i) p.append(document.createElement('br')); p.append(line); });
+    m.l.forEach((line, i) => { if (i) p.append(document.createElement('br')); p.append(fr(line)); });
     p.append(el('small', '', r ? r.title : ''));
     mb.append(p);
   }
   list.append(mb);
   const seen = ready.filter(r => secrets.wasVisited(r.id)).length;
-  $('carnet-stats').textContent = `✦ ${got} / ${total} secrets · ${seen} / ${ready.length} lieux visités`;
+  $('carnet-stats').textContent = [`✦ ${got} / ${total} secrets`, `${seen} / ${ready.length} lieux visités`].map(s => s.replace(/ /g, '\u00a0')).join(' · ');
   const bar = $('carnet-progress');
   if (bar) bar.style.setProperty('--k', total ? (got / total).toFixed(3) : 0);
 }

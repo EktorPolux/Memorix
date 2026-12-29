@@ -1,7 +1,7 @@
 // Sève — Le Récif de Collatz : si pair, divise par deux ; sinon, triple et ajoute un. Chaque nombre rentre à 1 (on le croit).
 // Chaque corail est une colonie de plusieurs arbres de Collatz nés du même pied, certains en miroir : une lyre,
 // une gorgone en éventail, un cœur, des herbes, une harpe. Autour, six espèces de méduses qui ont chacune leur nage.
-import { TAU, clamp, lerp, glow, drawGlow, rgba, mixRgb, hexToRgb, makeNoise, hslToRgb, angleDiff, rng, makeCanvas } from '../engine.js';
+import { TAU, clamp, lerp, glow, drawGlow, rgba, mixRgb, hexToRgb, makeNoise, hslToRgb, angleDiff, rng, makeCanvas, labelFont, proseFont, wrapText } from '../engine.js';
 import { raie, banc } from '../etres.js';
 
 export const mood = {
@@ -553,18 +553,17 @@ export function create(api) {
     const s = selected;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.font = `italic 300 ${W < 560 ? 34 : 44}px "Cormorant Garamond", Georgia, serif`;
+    proseFont(ctx, W < 560 ? 40 : 50, 400);
     ctx.fillStyle = 'rgba(255,255,255,0.95)';
     const y = H * 0.17 + 40;
     ctx.fillText(s.node.n.toLocaleString('fr-FR'), W / 2, y);
-    ctx.font = '400 10px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-    ctx.fillStyle = 'rgba(200,235,255,0.7)';
-    ctx.fillText(`${s.node.depth} ÉTAPES JUSQU'À 1 · SOMMET ${s.peak.toLocaleString('fr-FR')}`, W / 2, y + 24);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    ctx.font = '400 11px "DM Mono", ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(200,235,255,0.45)';
-    ctx.fillText(s.seq, W / 2, y + 46);
+    labelFont(ctx, W < 560 ? 12.5 : 13.5, W < 560 ? 0.8 : 1.4);
+    ctx.fillStyle = 'rgba(214,240,255,0.94)';
+    ctx.fillText(`${s.node.depth} ÉTAPES JUSQU’À 1 · SOMMET ${s.peak.toLocaleString('fr-FR')}`, W / 2, y + (W < 560 ? 32 : 38)); // sous les chiffres elzéviriens, dont les 7 et les 9 descendent
+    labelFont(ctx, 13, 0);
+    ctx.fillStyle = 'rgba(214,240,255,0.8)';
+    if (s.W !== W) { s.W = W; s.lines = wrapText(ctx, s.seq, W - 40); }
+    s.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + (W < 560 ? 57 : 64) + i * 20));
   }
 
   // ——— Dessin des méduses : chaque espèce a sa cloche, ses fils, sa lumière

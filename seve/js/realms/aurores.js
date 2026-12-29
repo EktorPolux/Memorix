@@ -1,6 +1,6 @@
 // Sève — Les Aurores : le vent du Soleil glisse sur le champ de la Terre ; quelques particules
 // spiralent jusqu'aux pôles, et l'oxygène se met à chanter en vert.
-import { TAU, clamp, lerp, smoothstep, glow, drawGlow, rgba, makeCanvas, makeNoise, rng, makeLayer, blit } from '../engine.js';
+import { TAU, clamp, lerp, smoothstep, glow, drawGlow, rgba, makeCanvas, makeNoise, rng, makeLayer, blit, labelFont } from '../engine.js';
 import { rennes } from '../etres.js';
 
 export const mood = {
@@ -417,14 +417,13 @@ export function create(api) {
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = k;
-    ctx.font = '400 9px "DM Mono", ui-monospace, monospace';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-    ctx.fillStyle = 'rgba(220,235,255,0.6)';
+    labelFont(ctx, 12.5, 1.4);
+    ctx.fillStyle = 'rgba(226,240,255,0.86)';
     ctx.textAlign = 'left';
     ctx.fillText('VENT SOLAIRE →', 20, ey - H * 0.3);
     ctx.textAlign = 'center';
     ctx.fillText('MAGNÉTOSPHÈRE', ex, ey + Re * 4.6);
-    ctx.fillText('OVALES D\'AURORE', ex, ey + Re * 1.7);
+    ctx.fillText('OVALES D’AURORE', ex, ey + Re * 1.7);
     ctx.fillText('TOUCHE POUR REDESCENDRE', W / 2, H - 70);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     ctx.globalAlpha = 1;

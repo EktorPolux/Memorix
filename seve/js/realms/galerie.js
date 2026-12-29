@@ -2,7 +2,7 @@
 // et rangés partout sauf dans un cadre. Une bulle de savon, une tasse de café, une loupe, un gramophone,
 // un éventail, un trou de serrure, une roue de bicyclette, un cerf-volant, un œil. Et, tout au bout, le seul
 // tableau du musée qui ait un vrai cadre : le tien, peint avec ton voyage.
-import { TAU, clamp, lerp, rng, glow, drawGlow, makeCanvas, angleDiff, easeOutBack, easeInOut } from '../engine.js';
+import { TAU, clamp, lerp, rng, glow, drawGlow, makeCanvas, angleDiff, easeOutBack, easeInOut, labelFont, proseFont, wrapText } from '../engine.js';
 
 export const mood = {
   root: 261.63, scale: 'lydian', wave: 'sine', chord: [0, 7, 16], pad: 0.028, cutoff: 1000, lfo: 0.025,
@@ -10,8 +10,6 @@ export const mood = {
   motif: { every: [8, 15], type: 'glass', vel: 0.022, oct: 1 },
 };
 
-const SERIF = '"Cormorant Garamond", Georgia, serif';
-const MONO = '"DM Mono", ui-monospace, monospace';
 
 const ROOMS = [
   { id: 'mondrian', short: 'Mondrian', artist: 'Piet Mondrian', life: '1872–1944', title: 'Composition II en rouge, bleu et jaune', year: '1930', ici: 'dans une bulle de savon',
@@ -44,16 +42,6 @@ const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
 const jit = (r, c, a) => [c[0] + (r() - 0.5) * a, c[1] + (r() - 0.5) * a, c[2] + (r() - 0.5) * a];
 function rrect(ctx, x, y, w, h, rad) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h); }
-function wrap(ctx, text, maxW) {
-  const out = [];
-  let line = '';
-  for (const w of text.split(' ')) {
-    const t = line ? line + ' ' + w : w;
-    if (line && ctx.measureText(t).width > maxW) { out.push(line); line = w; } else line = t;
-  }
-  if (line) out.push(line);
-  return out;
-}
 const hueOf = c => {
   const [r, g, b] = c.map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
   if (d < 0.08) return -1;
@@ -73,7 +61,7 @@ export function create(api) {
   bar.className = 'realm-bar';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Le Musée des Cadres Impossibles');
-  const mk = (label, aria, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', aria); b.style.fontSize = '15px'; b.addEventListener('click', fn); bar.append(b); return b; };
+  const mk = (label, aria, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', aria); b.style.fontSize = '20px'; b.addEventListener('click', fn); bar.append(b); return b; };
   const prevBtn = mk('‹', 'Salle précédente', () => goRoom(cur - 1));
   const info = document.createElement('span');
   info.className = 'count';
@@ -81,7 +69,7 @@ export function create(api) {
   bar.append(info);
   const nextBtn = mk('›', 'Salle suivante', () => goRoom(cur + 1));
   document.getElementById('ui').append(bar);
-  const fontsReady = () => cartels.clear();
+  const fontsReady = () => { cartels.clear(); noteW = 0; };
   document.fonts?.ready?.then(fontsReady);
 
   function goRoom(i) {
@@ -107,10 +95,23 @@ export function create(api) {
 
   // ——— Géométrie d'une salle : un mur, un sol, une œuvre, un cartel
   const portrait = () => W < H * 0.9;
+  // en portrait, la note du conservateur se lit au sol, devant l'œuvre : le parquet remonte juste assez pour la plus longue
+  let noteW = 0, notes = [], noteN = 4;
+  const NOTE = 18, NOTE_LH = 21;
+  function noteLines() {
+    if (noteW !== W) {
+      noteW = W;
+      const m = makeCanvas(1, 1).getContext('2d');
+      proseFont(m, NOTE);
+      notes = ROOMS.map(r => wrapText(m, r.note, Math.min(W - 36, 380)));
+      noteN = Math.max(...notes.map(l => l.length));
+    }
+    return noteN;
+  }
   function layout(i) {
     const ox = i * W - camX;
     const P = portrait();
-    const floorY = Math.round(H * (P ? 0.8 : 0.79));
+    const floorY = P ? Math.min(Math.round(H * 0.8), H - 106 - noteLines() * NOTE_LH) : Math.round(H * 0.79);
     if (P) {
       const top = 66 + cartel(i, { P: true }).h + 20;
       const S = Math.min(W * 0.8, (floorY - top) * 0.8);
@@ -127,19 +128,21 @@ export function create(api) {
   // Le cartel : petite carte crème, pré-rendue à la bonne résolution
   function cartel(i, L) {
     const dpr = Math.min(2, engine.dpr || 1);
-    const w = L.P ? Math.min(W - 32, 380) : Math.max(150, Math.min(250, W - (L.cx - L.ox + L.S * 0.6 + 28) - 18));
+    const w = L.P ? Math.min(W - 32, 380) : Math.max(170, Math.min(320, W - (L.cx - L.ox + L.S * 0.6 + 28) - 18));
     const key = `${i}|${w}|${dpr}|${L.P}`;
     if (cartels.has(key)) return cartels.get(key);
-    const R = ROOMS[i], pad = L.P ? 13 : 16, inner = w - pad * 2;
+    const R = ROOMS[i], pad = L.P ? 14 : 18, inner = w - pad * 2;
     const m = makeCanvas(1, 1).getContext('2d');
-    const titleFont = `italic 400 ${L.P ? 17 : 19}px ${SERIF}`, noteFont = `400 ${L.P ? 13.5 : 14}px ${SERIF}`;
-    m.font = titleFont;
-    const tl = wrap(m, `« ${R.title} »${R.year ? ', ' + R.year : ''}`, inner);
-    m.font = noteFont;
-    const ici = wrap(m, `Ici : ${R.ici}.`, inner);
-    const nl = L.P ? [] : wrap(m, R.note, inner);
-    const lhT = L.P ? 19 : 21, lhN = 17;
-    const h = pad + 13 + 8 + tl.length * lhT + 6 + ici.length * lhN + (nl.length ? 10 + nl.length * lhN : 0) + pad - 2;
+    const titleFont = g => proseFont(g, L.P ? 21 : 23), noteFont = g => proseFont(g, 18, 500, 'normal');
+    titleFont(m);
+    const tl = wrapText(m, `« ${R.title} »${R.year ? ', ' + R.year : ''}`, inner);
+    noteFont(m);
+    const ici = wrapText(m, `Ici : ${R.ici}.`, inner, 'fin');
+    const nl = L.P ? [] : wrapText(m, R.note, inner, 'fin');
+    labelFont(m, 12, 0.8);
+    const al = wrapText(m, `${R.artist} (${R.life})`.toUpperCase(), inner), lhA = 15; // l'artiste et ses dates : deux lignes si besoin
+    const lhT = L.P ? 23 : 25, lhN = 21;
+    const h = pad + al.length * lhA + 8 + tl.length * lhT + 6 + ici.length * lhN + (nl.length ? 10 + nl.length * lhN : 0) + pad - 2;
     const c = makeCanvas(w * dpr, h * dpr), g = c.getContext('2d');
     g.scale(dpr, dpr);
     g.fillStyle = 'rgba(0,0,0,0.35)';
@@ -149,21 +152,19 @@ export function create(api) {
     let y = pad;
     g.textBaseline = 'top';
     g.fillStyle = '#5b5348';
-    g.font = `400 9px ${MONO}`;
-    if ('letterSpacing' in g) g.letterSpacing = '2px';
-    g.fillText(`${R.artist} (${R.life})`.toUpperCase(), pad, y);
-    if ('letterSpacing' in g) g.letterSpacing = '0px';
-    y += 13 + 8;
+    labelFont(g, 12, 0.8);
+    for (const l of al) { g.fillText(l, pad, y); y += lhA; }
+    y += 8;
     g.fillStyle = '#1d1a16';
-    g.font = titleFont;
+    titleFont(g);
     for (const l of tl) { g.fillText(l, pad, y); y += lhT; }
     y += 6;
-    g.fillStyle = '#7a4e22';
-    g.font = noteFont;
+    g.fillStyle = '#6e441b';
+    noteFont(g);
     for (const l of ici) { g.fillText(l, pad, y); y += lhN; }
     if (nl.length) {
       y += 10;
-      g.fillStyle = '#4a443b';
+      g.fillStyle = '#38332b';
       for (const l of nl) { g.fillText(l, pad, y); y += lhN; }
     }
     const out = { c, w: w - 3, h: h - 4 };
@@ -256,21 +257,21 @@ export function create(api) {
     }
   }
 
+  // le cartel et la note se taisent sous la carte de titre : d'abord le nom du musée, puis celui de l'œuvre
+  let cartelA = 0;
   function drawCartel(ctx, L) {
+    if (cartelA < 0.01) return;
     const c = cartel(L.i, L);
+    ctx.globalAlpha = cartelA;
     let x, y;
     if (L.P) { x = L.cx - c.w / 2; y = 66; } else { x = L.cx + L.S * 0.6 + 28; y = clamp(L.cy + L.S * 0.02, 70, L.floorY - c.h - 24); }
     ctx.drawImage(c.c, x, y, c.w + 3, c.h + 4);
-    if (L.P) {
-      // en portrait, la note du conservateur est écrite au sol, devant l'œuvre
-      ctx.font = `italic 400 13.5px ${SERIF}`;
-      ctx.fillStyle = 'rgba(240,230,215,0.55)';
+    if (L.P && !(magritte && magritte.i === L.i)) {
+      proseFont(ctx, NOTE);
+      ctx.fillStyle = 'rgba(244,236,222,0.86)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const lines = wrap(ctx, ROOMS[L.i].note, Math.min(W - 40, 360));
-      const lh = 16, y0 = L.floorY + 14;
-      const room = H - 82 - y0;
-      lines.slice(0, Math.max(1, Math.floor(room / lh))).forEach((l, k) => ctx.fillText(l, L.cx, y0 + k * lh));
+      notes[L.i].forEach((l, k) => ctx.fillText(l, L.cx, L.floorY + 13 + k * NOTE_LH));
       ctx.textAlign = 'left';
     }
   }
@@ -2591,6 +2592,7 @@ export function create(api) {
 
   function update(dt, t) {
     if (!drag || drag.kind !== 'pan') camX += (cur * W - camX) * Math.min(1, dt * 7);
+    cartelA += ((api.underTitle() ? 0 : 1) - cartelA) * Math.min(1, dt * 4);
     const vis = visible();
     for (const i of vis) rooms[i].update?.(dt, t, layout(i));
     // préparer la salle suivante pendant qu'on regarde celle-ci
@@ -2625,10 +2627,11 @@ export function create(api) {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       drawCartel(ctx, L);
+      ctx.globalAlpha = 1;
       if (cat.on && cat.room === i) drawCat(ctx, L, t);
       if (magritte && magritte.i === i) {
         const a = clamp(magritte.t / 0.6, 0, 1) * clamp((5.5 - magritte.t) / 1, 0, 1);
-        ctx.font = `italic 300 ${L.P ? 24 : 30}px ${SERIF}`;
+        proseFont(ctx, L.P ? 29 : 36, 400);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillStyle = `rgba(250,244,230,${a})`;
