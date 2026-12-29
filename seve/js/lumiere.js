@@ -49,14 +49,13 @@ export function makeHalo(world, { soft = false } = {}) {
   // une carte graphique simulée par le processeur coûterait bien plus cher que ce qu'elle apporte
   const masked = gl.getParameter(gl.RENDERER), info = /WebKit/.test(masked) && gl.getExtension('WEBGL_debug_renderer_info');
   if (!soft && /swiftshader|llvmpipe|softpipe|basic render/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : masked)) return null;
-  let P, src, L = [], fresh = true, w0 = 0, h0 = 0;
+  let P, src, L = [], ready = false, fresh = true, w0 = 0, h0 = 0;
   const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
   const program = text => {
     const p = gl.createProgram();
     gl.attachShader(p, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, text));
     gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-    return { p, px: gl.getUniformLocation(p, 'px'), dose: gl.getUniformLocation(p, 'dose'), seuil: gl.getUniformLocation(p, 'seuil'), clair: gl.getUniformLocation(p, 'clair') };
+    return { p };
   };
   const texture = () => {
     const t = gl.createTexture();
@@ -67,16 +66,24 @@ export function makeHalo(world, { soft = false } = {}) {
   };
   // tout ce qui vit dans la carte graphique (à refaire si elle a dû nous oublier)
   function build() {
-    L = []; w0 = h0 = 0;
+    L = []; w0 = h0 = 0; ready = false;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) return false;
     P = [BRIGHT, DOWN, UP, POSE].map(program);
-    if (P.includes(null)) return false;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     src = { t: texture() };
     return true;
+  }
+  // les programmes sont-ils bons ? On ne le demande qu'à la première image, bien plus tard : poser la question aussitôt ferait
+  // attendre le monde pendant que la carte les compile
+  function finish() {
+    for (const x of P) {
+      if (!gl.getProgramParameter(x.p, gl.LINK_STATUS)) return false;
+      for (const name of ['px', 'dose', 'seuil', 'clair']) x[name] = gl.getUniformLocation(x.p, name);
+    }
+    return ready = true;
   }
   function size(w, h) {
     w0 = w; h0 = h; fresh = true;
@@ -103,8 +110,9 @@ export function makeHalo(world, { soft = false } = {}) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // w, h : la taille de l'écran ; dose : la force du halo ; seuil : à partir de quelle clarté on est une lumière ; k : la part
-  // de l'image neuve (le reste est le souvenir des précédentes : une flamme vacille, son halo respire)
+  // de l'image neuve (le reste est le souvenir des précédentes : une flamme vacille, son halo respire). Faux si elle ne peut pas.
   function render(w, h, dose, seuil = 0.4, k = 1) {
+    if (!ready && !finish()) return false;
     if (w !== w0 || h !== h0) size(w, h);
     sctx.drawImage(world, 0, 0, src.w, src.h);
     gl.bindTexture(gl.TEXTURE_2D, src.t);
@@ -130,6 +138,7 @@ export function makeHalo(world, { soft = false } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, L[0].t);
     gl.activeTexture(gl.TEXTURE0);
     pass(P[3], L[1], null);
+    return true;
   }
   return build() ? { canvas, build, render, forget() { fresh = true; } } : null;
 }
@@ -170,7 +179,7 @@ export function lumiere(engine) {
     // une image sur deux ; moins souvent si la copie coûte cher à cet appareil
     const every = cost > 5 ? 4 : cost > 2.5 ? 3 : 2;
     if (++n % every) return;
-    halo.render(engine.W, engine.H, level * dose, seuil, 1 - Math.exp(-ms * every / 110));
+    if (!halo.render(engine.W, engine.H, level * dose, seuil, 1 - Math.exp(-ms * every / 110))) lost = true;
     cost += (performance.now() - now - cost) * 0.1;
   });
 }
