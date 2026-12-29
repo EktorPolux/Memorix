@@ -468,3 +468,5 @@ document.body.classList.add('pre');
 setBadge(secrets.count());
 engine.start();
 go('arbre', { intro: true }).then(checkClock);
+// la lumière vient après : elle n'est pas nécessaire pour commencer, et ne manque à personne si elle ne vient pas
+setTimeout(() => import('./lumiere.js').then(m => m.lumiere(engine)).catch(err => console.warn('Sève sans halo :', err)), 700);

@@ -361,6 +361,8 @@ export function createEngine(canvas) {
     }
     for (const fn of eng.listeners.frame) fn(dt, eng.t);
   }
+  // repartir d'une mesure neuve de la cadence (ce qui la ralentissait vient de s'arrêter)
+  eng.remeasure = () => { avg = 16.7; sinceChange = 0; };
   eng.start = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } };
   // juste avant de créer un tableau : il retrouve la finesse qu'il avait, ou la pleine finesse s'il est nouveau
   eng.prepare = key => {
